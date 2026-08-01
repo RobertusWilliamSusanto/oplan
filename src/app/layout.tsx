@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
 import './globals.css';
 
@@ -6,7 +6,16 @@ const inter = Inter({ subsets: ['latin'] });
 
 export const metadata: Metadata = {
   title: 'OPlan | Cognitive Calm. Engineered.',
-  description: 'Enterprise-grade single-user productivity system.',
+  description: 'Ultra-lightweight local-first personal productivity app.',
+  manifest: '/manifest.json',
+};
+
+// Konvensi Viewport resmi Next.js 14+ untuk themeColor & scaling
+export const viewport: Viewport = {
+  themeColor: '#0F1115',
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 1,
 };
 
 export default function RootLayout({
@@ -22,8 +31,19 @@ export default function RootLayout({
           href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
         />
       </head>
-      <body className={`${inter.className} bg-background text-on-surface antialiased`}>
+      <body className={`${inter.className} bg-[#0F1115] text-[#e2e2e8] antialiased`}>
         {children}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              if ('serviceWorker' in navigator) {
+                window.addEventListener('load', function() {
+                  navigator.serviceWorker.register('/sw.js');
+                });
+              }
+            `,
+          }}
+        />
       </body>
     </html>
   );
