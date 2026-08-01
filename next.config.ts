@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  reactStrictMode: true,
+  // Memastikan Next.js membaca file statis dan routing secara bersih
+  distDir: '.next',
 };
 
 export default nextConfig;
