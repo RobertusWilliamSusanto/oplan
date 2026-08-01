@@ -1,51 +1,83 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
-
-# dependencies
-/node_modules
+# ==========================================
+# 1. DEPENDENCIES & PACKAGES
+# ==========================================
+node_modules/
 /.pnp
-.pnp.*
-.yarn/*
-!.yarn/patches
-!.yarn/plugins
-!.yarn/releases
-!.yarn/versions
+.pnp.js
+.yarn/
 
-# testing
-/coverage
+# ==========================================
+# 2. NEXT.JS BUILD & CACHE OUTPUTS
+# ==========================================
+.next/
+out/
+build/
+dist/
+*.tsbuildinfo
+next-env.d.ts
 
-# next.js
-/.next/
-/out/
-
-# production
-/build
-
-# misc
-.DS_Store
+# ==========================================
+# 3. ENVIRONMENT & SECRETS (CRITICAL SECURITY)
+# ==========================================
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
 *.pem
+*.key
+*.cert
 
-# debug
+# ==========================================
+# 4. VERCEL & DEPLOYMENT CACHE
+# ==========================================
+.vercel/
+
+# ==========================================
+# 5. LOGS & TEMPORARY FILES
+# ==========================================
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+logs/
+*.log
 
-# env files (can opt-in for committing if needed)
-.env*
+# ==========================================
+# 6. OPERATING SYSTEM FILES
+# ==========================================
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+desktop.ini
+$RECYCLE.BIN/
 
-# vercel
-.vercel
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
 
-# typescript
-*.tsbuildinfo
-next-env.d.ts
+# ==========================================
+# 7. IDE & EDITOR SETTINGS
+# ==========================================
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
 
-/app/generated/prisma
-
-# AI Agent & Editor Configs
-.agents/
-.claude/
-.windsurf/
-AGENTS.md
-CLAUDE.md
-skills-lock.json
+# ==========================================
+# 8. LEGACY / PREVIOUS BACKUPS
+# ==========================================
+oplan_backup_phase1/
+*.bak
+*.tmp

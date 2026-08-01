@@ -1,37 +1,68 @@
 @import "tailwindcss";
 
 @layer base {
+  :root {
+    --color-bg: #0b0d12;
+    --color-surface: #11151d;
+    --color-surface-elevated: #161b25;
+    --color-border: #232938;
+    --color-text-primary: #f3f5f7;
+    --color-text-secondary: #a0a8b8;
+    --color-text-muted: #6e7686;
+    --color-accent: #8ea6ff;
+    --color-accent-mint: #7fd8a6;
+    --color-accent-gold: #f4c95d;
+  }
+
   body {
-    background-color: #0F1115;
-    color: #e2e2e8;
-    font-family: 'Inter', sans-serif;
+    background-color: var(--color-bg);
+    color: var(--color-text-primary);
+    font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
+    min-height: 100dvh;
+    margin: 0;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
-.ambient-glow {
-  background: radial-gradient(circle, rgba(124, 157, 245, 0.05) 0%, rgba(15, 17, 21, 0) 70%);
+/* Custom Checkbox Styling Matching Image Design */
+.custom-checkbox {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border: 2px solid #444651;
+  border-radius: 50%;
+  outline: none;
+  cursor: pointer;
+  position: relative;
+  transition: all 0.2s cubic-bezier(0, 0, 0.2, 1);
+  flex-shrink: 0;
+  background-color: transparent;
 }
 
-.card-level-2 {
-  background-color: #1B2130;
-  border: 1px solid #2A3142;
+.custom-checkbox:checked {
+  background-color: #7fd8a6;
+  border-color: #7fd8a6;
 }
 
-.progress-fill {
-  background: linear-gradient(90deg, #7C9DF5 0%, #b2c5ff 100%);
+.custom-checkbox:checked::after {
+  content: '';
+  position: absolute;
+  top: 45%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(45deg);
+  width: 5px;
+  height: 9px;
+  border: solid #002111;
+  border-width: 0 2px 2px 0;
 }
 
-.glass-card {
-  background: rgba(27, 33, 48, 0.7);
-  backdrop-filter: blur(12px);
-  border: 1px solid #2A3142;
+/* Bottom Sheet Animations */
+@keyframes slideUp {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
 }
 
-/* Hide scrollbar utility */
-.hide-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-.hide-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
+.animate-slide-up {
+  animation: slideUp 0.22s cubic-bezier(0, 0, 0.2, 1) forwards;
 }

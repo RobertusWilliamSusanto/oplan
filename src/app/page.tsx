@@ -1,72 +1,632 @@
 "use client";
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { motion } from 'framer-motion';
+import React, { useState, useEffect } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db, type LocalTask } from '@/lib/db';
+import { addLocalTask, toggleLocalTaskCompletion, deleteLocalTask } from '@/lib/task-repository';
+import { exportLocalData, importLocalData } from '@/lib/data-migration';
 
-export default function OnboardingPage() {
-  const router = useRouter();
-  const [isPressed, setIsPressed] = useState(false);
+export default function OPlanApp() {
+  const [timeStr, setTimeStr] = useState('');
+  const [dateStr, setDateStr] = useState('');
+  
+  // Modals State
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<LocalTask | null>(null);
+  
+  // Filter Mode: ALL | TODAY | WEEK | MONTH
+  const [filterMode, setFilterMode] = useState<'ALL' | 'TODAY' | 'WEEK' | 'MONTH'>('ALL');
+  const [quickInputTitle, setQuickInputTitle] = useState('');
+  const [showCompleted, setShowCompleted] = useState(false);
 
+  // Form Task State
+  const [title, setTitle] = useState('');
+  const [deadlineDate, setDeadlineDate] = useState('');
+  const [deadlineTime, setDeadlineTime] = useState('09:00');
+
+  // Real-time Clock (Asia/Jakarta)
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Enter') {
-        setIsPressed(true);
-        setTimeout(() => router.push('/dashboard'), 150);
-      }
+    const updateClock = () => {
+      const now = new Date();
+      setTimeStr(
+        now.toLocaleTimeString('en-US', {
+          timeZone: 'Asia/Jakarta',
+          hour12: false,
+          hour: '2-digit',
+          minute: '2-digit',
+        }) + ' WIB'
+      );
+      setDateStr(
+        now.toLocaleDateString('en-US', {
+          timeZone: 'Asia/Jakarta',
+          weekday: 'short',
+          day: '2-digit',
+          month: 'short',
+        })
+      );
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [router]);
+
+    updateClock();
+    const interval = setInterval(updateClock, 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Sync Default Date
+  useEffect(() => {
+    const today = new Date().toISOString().split('T')[0];
+    if (!editingTask) {
+      setDeadlineDate(today);
+    }
+  }, [isModalOpen, editingTask]);
+
+  // Dexie IndexedDB Live Query
+  const tasks = useLiveQuery(() => db.tasks.toArray()) || [];
+  
+  // Helper Sorting: Deadline terdekat di posisi paling atas
+  const sortByDeadlineAsc = (list: LocalTask[]) => {
+    return [...list].sort((a, b) => {
+      if (!a.dueDate) return 1;
+      if (!b.dueDate) return -1;
+      return new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime();
+    });
+  };
+
+  const activeTasks = tasks.filter((t) => !t.isCompleted);
+  const completedTasks = sortByDeadlineAsc(tasks.filter((t) => t.isCompleted));
+
+  const now = new Date();
+  const todayISO = now.toISOString().split('T')[0];
+  
+  const tomorrowObj = new Date();
+  tomorrowObj.setDate(tomorrowObj.getDate() + 1);
+  const tomorrowISO = tomorrowObj.toISOString().split('T')[0];
+
+  const nextWeekObj = new Date();
+  nextWeekObj.setDate(nextWeekObj.getDate() + 7);
+
+  const nextMonthObj = new Date();
+  nextMonthObj.setDate(nextMonthObj.getDate() + 30);
+
+  // Filtering Logic Engine
+  const getFilteredActiveTasks = () => {
+    const filtered = activeTasks.filter((t) => {
+      if (!t.dueDate) return filterMode === 'ALL';
+      const taskDate = new Date(t.dueDate);
+
+      if (filterMode === 'TODAY') {
+        return t.dueDate.startsWith(todayISO);
+      }
+      if (filterMode === 'WEEK') {
+        return taskDate >= new Date(todayISO) && taskDate <= nextWeekObj;
+      }
+      if (filterMode === 'MONTH') {
+        return taskDate >= new Date(todayISO) && taskDate <= nextMonthObj;
+      }
+      return true; // ALL
+    });
+
+    return sortByDeadlineAsc(filtered);
+  };
+
+  const filteredTasks = getFilteredActiveTasks();
+
+  // Groupings for ALL Mode (Sorted Chronologically)
+  const todayTasks = sortByDeadlineAsc(activeTasks.filter((t) => t.dueDate && t.dueDate.startsWith(todayISO)));
+  const tomorrowTasks = sortByDeadlineAsc(activeTasks.filter((t) => t.dueDate && t.dueDate.startsWith(tomorrowISO)));
+  const upcomingTasks = sortByDeadlineAsc(
+    activeTasks.filter(
+      (t) => !t.dueDate || (!t.dueDate.startsWith(todayISO) && !t.dueDate.startsWith(tomorrowISO))
+    )
+  );
+
+  // Save or Update Task
+  const handleSaveTask = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const taskTitle = title.trim() || quickInputTitle.trim();
+    if (!taskTitle) return;
+
+    const isoString = new Date(`${deadlineDate || todayISO}T${deadlineTime || '23:59'}:00`).toISOString();
+
+    if (editingTask) {
+      await db.tasks.update(editingTask.id, {
+        title: taskTitle,
+        dueDate: isoString,
+        reminderTime: isoString,
+      });
+      setEditingTask(null);
+    } else {
+      await addLocalTask({
+        title: taskTitle,
+        category: 'General',
+        priority: 'MED',
+        durationMins: null,
+        dueDate: isoString,
+        reminderTime: isoString,
+        isCompleted: false,
+      });
+    }
+
+    setTitle('');
+    setQuickInputTitle('');
+    setIsModalOpen(false);
+  };
+
+  const handleDeleteEditingTask = async () => {
+    if (editingTask) {
+      await deleteLocalTask(editingTask.id);
+      setEditingTask(null);
+      setIsModalOpen(false);
+    }
+  };
+
+  const handleOpenEdit = (task: LocalTask) => {
+    setEditingTask(task);
+    setTitle(task.title);
+    if (task.dueDate) {
+      const d = new Date(task.dueDate);
+      setDeadlineDate(d.toISOString().split('T')[0]);
+      setDeadlineTime(d.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' }));
+    }
+    setIsModalOpen(true);
+  };
+
+  const handleOpenCreate = () => {
+    setEditingTask(null);
+    setTitle('');
+    const today = new Date().toISOString().split('T')[0];
+    setDeadlineDate(today);
+    setDeadlineTime('09:00');
+    setIsModalOpen(true);
+  };
+
+  // Backup Handlers
+  const handleExportBackup = async () => {
+    const jsonStr = await exportLocalData();
+    const blob = new Blob([jsonStr], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `oplan-backup-${new Date().toISOString().split('T')[0]}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const text = await file.text();
+    const res = await importLocalData(text);
+    if (res.success) {
+      alert(`Berhasil mengimpor ${res.count} tasks ke IndexedDB!`);
+      setIsSettingsOpen(false);
+    } else {
+      alert('Format file backup tidak valid.');
+    }
+  };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center relative overflow-hidden font-body-lg bg-background text-on-surface">
-      <div className="ambient-glow absolute w-[600px] h-[600px] top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-0 pointer-events-none" />
-      
-      <main className="w-full max-w-max-width-content px-margin-mobile md:px-margin-desktop flex flex-col items-center justify-center text-center z-10">
-        <motion.div 
-          initial={{ opacity: 0, y: 20 }} 
-          animate={{ opacity: 1, y: 0 }} 
-          transition={{ duration: 0.8 }} 
-          className="mb-xl"
-        >
-          <span className="material-symbols-outlined text-[48px] text-primary-container">spa</span>
-        </motion.div>
+    <div className="min-h-screen w-full bg-[#0B0D12] text-[#F3F5F7] flex justify-center antialiased">
+      <main className="w-full max-w-[760px] min-h-screen flex flex-col px-4 sm:px-6 py-4 pb-32 relative">
         
-        <motion.h1 
-          initial={{ opacity: 0, y: 20 }} 
-          animate={{ opacity: 1, y: 0 }} 
-          transition={{ duration: 0.8, delay: 0.3 }} 
-          className="font-display text-display text-on-surface mb-lg max-w-2xl"
-        >
-          Cognitive Calm. <br className="hidden md:block"/> Engineered.
-        </motion.h1>
+        {/* Top Header Bar */}
+        <header className="w-full sticky top-0 z-30 bg-[#0B0D12]/90 backdrop-blur-md pb-4 pt-2 border-b border-[#232938]/50 mb-6">
+          <div className="flex justify-between items-center mb-4">
+            <button 
+              onClick={() => setIsCalendarOpen(true)}
+              className={`p-2 rounded-full transition-colors cursor-pointer flex items-center gap-1.5 ${
+                filterMode !== 'ALL' ? 'text-[#8EA6FF] bg-[#161B25] px-3 py-1.5 border border-[#8EA6FF]/40' : 'text-[#A0A8B8] hover:text-white'
+              }`} 
+              aria-label="Filter Calendar View"
+            >
+              <span className="material-symbols-outlined text-[20px]">calendar_today</span>
+              {filterMode !== 'ALL' && (
+                <span className="text-[10px] font-mono font-bold uppercase tracking-wider">
+                  {filterMode === 'TODAY' ? 'Today' : filterMode === 'WEEK' ? 'Next 7 Days' : 'Next 30 Days'}
+                </span>
+              )}
+            </button>
 
-        <motion.p 
-          initial={{ opacity: 0, y: 20 }} 
-          animate={{ opacity: 1, y: 0 }} 
-          transition={{ duration: 0.8, delay: 0.6 }} 
-          className="text-on-surface-variant max-w-xl mb-[48px] leading-relaxed font-body-lg"
-        >
-          Welcome to OPlan. A meticulously designed environment for high-performance deep work. Reduce mental noise, structure your focus, and execute with absolute precision.
-        </motion.p>
+            <h1 className="font-semibold text-xl tracking-tight text-white">OPlan</h1>
 
-        <motion.div 
-          initial={{ opacity: 0, y: 20 }} 
-          animate={{ opacity: 1, y: 0 }} 
-          transition={{ duration: 0.8, delay: 0.9 }} 
-          className="w-full md:w-auto flex flex-col items-center"
+            <button 
+              onClick={() => setIsSettingsOpen(true)}
+              className="text-[#A0A8B8] hover:text-white p-2 rounded-full transition-colors cursor-pointer" 
+              aria-label="Settings & Backup"
+            >
+              <span className="material-symbols-outlined text-[22px]">settings</span>
+            </button>
+          </div>
+
+          {/* Greeting & Real-time Clock */}
+          <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1">
+            <h2 className="text-xl sm:text-2xl font-semibold text-white tracking-tight">Good morning, friend.</h2>
+            <div className="flex items-center gap-2 text-xs font-mono text-[#A0A8B8]">
+              <span>{dateStr}</span>
+              <span>•</span>
+              <span className="text-[#8EA6FF]">{timeStr}</span>
+            </div>
+          </div>
+        </header>
+
+        {/* Task Feed */}
+        <div className="flex-1 flex flex-col gap-8">
+          
+          {/* FILTERED MODE */}
+          {filterMode !== 'ALL' ? (
+            <section className="flex flex-col gap-3">
+              <div className="flex justify-between items-center">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs font-mono font-bold tracking-widest uppercase text-[#8EA6FF]">
+                    {filterMode === 'TODAY' ? 'Today' : filterMode === 'WEEK' ? 'Next 7 Days' : 'Next 30 Days'}
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-full bg-[#161B25] text-[10px] font-mono font-bold text-[#A0A8B8] border border-[#232938]">
+                    {filteredTasks.length}
+                  </span>
+                </div>
+                <button 
+                  onClick={() => setFilterMode('ALL')}
+                  className="text-[11px] font-mono text-[#8EA6FF] hover:underline cursor-pointer"
+                >
+                  Reset Filter
+                </button>
+              </div>
+
+              <div className="bg-[#11151D] rounded-2xl border border-[#232938] overflow-hidden">
+                {filteredTasks.length === 0 ? (
+                  <div className="p-4 text-xs text-[#6E7686] italic text-center">No tasks found for this filter range.</div>
+                ) : (
+                  filteredTasks.map((task) => (
+                    <TaskRow key={task.id} task={task} onEdit={handleOpenEdit} showFullDate />
+                  ))
+                )}
+              </div>
+            </section>
+          ) : (
+            /* DEFAULT GROUPED MODE */
+            <>
+              {/* Today Section */}
+              <section className="flex flex-col gap-3">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs font-mono font-bold tracking-widest uppercase text-[#F4C95D]">Today</h3>
+                  <span className="px-2 py-0.5 rounded-full bg-[#161B25] text-[10px] font-mono font-bold text-[#A0A8B8] border border-[#232938]">
+                    {todayTasks.length}
+                  </span>
+                </div>
+
+                <div className="bg-[#11151D] rounded-2xl border border-[#232938] overflow-hidden">
+                  {todayTasks.length === 0 ? (
+                    <div className="p-4 text-xs text-[#6E7686] italic text-center">No tasks scheduled for today.</div>
+                  ) : (
+                    todayTasks.map((task) => (
+                      <TaskRow key={task.id} task={task} onEdit={handleOpenEdit} />
+                    ))
+                  )}
+                </div>
+              </section>
+
+              {/* Tomorrow Section */}
+              {tomorrowTasks.length > 0 && (
+                <section className="flex flex-col gap-3">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-xs font-mono font-bold tracking-widest uppercase text-[#A0A8B8]">Tomorrow</h3>
+                    <span className="px-2 py-0.5 rounded-full bg-[#161B25] text-[10px] font-mono font-bold text-[#A0A8B8] border border-[#232938]">
+                      {tomorrowTasks.length}
+                    </span>
+                  </div>
+
+                  <div className="bg-[#11151D] rounded-2xl border border-[#232938] overflow-hidden">
+                    {tomorrowTasks.map((task) => (
+                      <TaskRow key={task.id} task={task} onEdit={handleOpenEdit} />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Upcoming Section */}
+              {upcomingTasks.length > 0 && (
+                <section className="flex flex-col gap-3">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-xs font-mono font-bold tracking-widest uppercase text-[#6E7686]">Upcoming</h3>
+                    <span className="px-2 py-0.5 rounded-full bg-[#161B25] text-[10px] font-mono font-bold text-[#6E7686] border border-[#232938]">
+                      {upcomingTasks.length}
+                    </span>
+                  </div>
+
+                  <div className="bg-[#11151D] rounded-2xl border border-[#232938] overflow-hidden">
+                    {upcomingTasks.map((task) => (
+                      <TaskRow key={task.id} task={task} onEdit={handleOpenEdit} showFullDate />
+                    ))}
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+
+          {/* Completed Section (Accordion) */}
+          {completedTasks.length > 0 && (
+            <section className="flex flex-col gap-3 pt-2">
+              <button
+                onClick={() => setShowCompleted(!showCompleted)}
+                className="flex items-center gap-2 text-xs font-mono font-bold tracking-widest uppercase text-[#6E7686] hover:text-white transition-colors cursor-pointer w-fit"
+              >
+                <span className="material-symbols-outlined text-[16px]">
+                  {showCompleted ? 'expand_less' : 'expand_more'}
+                </span>
+                <span>Completed ({completedTasks.length})</span>
+              </button>
+
+              {showCompleted && (
+                <div className="bg-[#11151D]/60 rounded-2xl border border-[#232938]/60 overflow-hidden">
+                  {completedTasks.map((task) => (
+                    <TaskRow key={task.id} task={task} onEdit={handleOpenEdit} showFullDate />
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Quick Input Row */}
+          <div className="pt-2">
+            <div className="relative w-full">
+              <input
+                type="text"
+                placeholder="Add a new task... (Press Enter)"
+                value={quickInputTitle}
+                onChange={(e) => setQuickInputTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleSaveTask();
+                }}
+                className="w-full bg-transparent border-0 border-b border-[#232938] py-3 pr-10 text-sm text-white placeholder-[#6E7686] focus:outline-none focus:border-[#8EA6FF] transition-colors"
+              />
+              <button
+                onClick={() => handleSaveTask()}
+                className="absolute right-0 top-1/2 -translate-y-1/2 text-[#6E7686] hover:text-[#8EA6FF] p-1 transition-colors cursor-pointer"
+                aria-label="Add Task"
+              >
+                <span className="material-symbols-outlined text-[20px]">add</span>
+              </button>
+            </div>
+          </div>
+
+        </div>
+
+        {/* Floating Action Button (Mobile) */}
+        <button
+          onClick={handleOpenCreate}
+          className="fixed bottom-6 right-6 w-14 h-14 rounded-full bg-[#8EA6FF] text-[#00164F] flex items-center justify-center shadow-xl shadow-[#8EA6FF]/10 active:scale-95 hover:scale-105 transition-all duration-200 z-40 cursor-pointer"
+          aria-label="Open New Task Form"
         >
-          <button 
-            onClick={() => router.push('/dashboard')}
-            className={`bg-primary-container text-background h-[44px] px-lg rounded flex items-center justify-center gap-sm font-mono text-label-caps uppercase transition-transform w-full md:w-auto hover:bg-primary-fixed cursor-pointer ${isPressed ? 'scale-95' : ''}`}
-          >
-            Start Planning
-            <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
-          </button>
-          <p className="font-caption text-outline mt-md">Press Enter to begin</p>
-        </motion.div>
+          <span className="material-symbols-outlined text-[28px]">add</span>
+        </button>
+
+        {/* --- MODAL 1: CALENDAR / FILTER MODAL --- */}
+        {isCalendarOpen && (
+          <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4" onClick={() => setIsCalendarOpen(false)}>
+            <div className="w-full max-w-[360px] bg-[#161B25] border border-[#232938] rounded-2xl p-6 flex flex-col gap-4 animate-slide-up" onClick={(e) => e.stopPropagation()}>
+              <div className="flex justify-between items-center border-b border-[#232938] pb-3">
+                <h3 className="font-semibold text-white text-base">Filter Deadline</h3>
+                <button onClick={() => setIsCalendarOpen(false)} className="text-[#6E7686] hover:text-white cursor-pointer">
+                  <span className="material-symbols-outlined text-[18px]">close</span>
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <button
+                  onClick={() => { setFilterMode('ALL'); setIsCalendarOpen(false); }}
+                  className={`p-3 rounded-xl font-mono text-xs text-left transition-colors flex justify-between items-center cursor-pointer ${
+                    filterMode === 'ALL' ? 'bg-[#8EA6FF] text-[#00164F] font-bold' : 'bg-[#11151D] text-[#F3F5F7] hover:bg-[#232938]'
+                  }`}
+                >
+                  <span>All Active Tasks</span>
+                  {filterMode === 'ALL' && <span className="material-symbols-outlined text-[16px]">check</span>}
+                </button>
+
+                <button
+                  onClick={() => { setFilterMode('TODAY'); setIsCalendarOpen(false); }}
+                  className={`p-3 rounded-xl font-mono text-xs text-left transition-colors flex justify-between items-center cursor-pointer ${
+                    filterMode === 'TODAY' ? 'bg-[#8EA6FF] text-[#00164F] font-bold' : 'bg-[#11151D] text-[#F3F5F7] hover:bg-[#232938]'
+                  }`}
+                >
+                  <span>Today Only</span>
+                  {filterMode === 'TODAY' && <span className="material-symbols-outlined text-[16px]">check</span>}
+                </button>
+
+                <button
+                  onClick={() => { setFilterMode('WEEK'); setIsCalendarOpen(false); }}
+                  className={`p-3 rounded-xl font-mono text-xs text-left transition-colors flex justify-between items-center cursor-pointer ${
+                    filterMode === 'WEEK' ? 'bg-[#8EA6FF] text-[#00164F] font-bold' : 'bg-[#11151D] text-[#F3F5F7] hover:bg-[#232938]'
+                  }`}
+                >
+                  <span>Next 7 Days (1 Minggu)</span>
+                  {filterMode === 'WEEK' && <span className="material-symbols-outlined text-[16px]">check</span>}
+                </button>
+
+                <button
+                  onClick={() => { setFilterMode('MONTH'); setIsCalendarOpen(false); }}
+                  className={`p-3 rounded-xl font-mono text-xs text-left transition-colors flex justify-between items-center cursor-pointer ${
+                    filterMode === 'MONTH' ? 'bg-[#8EA6FF] text-[#00164F] font-bold' : 'bg-[#11151D] text-[#F3F5F7] hover:bg-[#232938]'
+                  }`}
+                >
+                  <span>Next 30 Days (1 Bulan)</span>
+                  {filterMode === 'MONTH' && <span className="material-symbols-outlined text-[16px]">check</span>}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* --- MODAL 2: SETTINGS / BACKUP MODAL --- */}
+        {isSettingsOpen && (
+          <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4" onClick={() => setIsSettingsOpen(false)}>
+            <div className="w-full max-w-[400px] bg-[#161B25] border border-[#232938] rounded-2xl p-6 flex flex-col gap-5 animate-slide-up" onClick={(e) => e.stopPropagation()}>
+              <div className="flex justify-between items-center border-b border-[#232938] pb-3">
+                <h3 className="font-semibold text-white text-base">Local Settings & Backup</h3>
+                <button onClick={() => setIsSettingsOpen(false)} className="text-[#6E7686] hover:text-white cursor-pointer">
+                  <span className="material-symbols-outlined text-[18px]">close</span>
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-3">
+                <div className="p-3 bg-[#11151D] rounded-xl border border-[#232938] flex justify-between items-center text-xs font-mono">
+                  <span className="text-[#A0A8B8]">Engine</span>
+                  <span className="text-[#7FD8A6]">IndexedDB (Offline)</span>
+                </div>
+
+                <button
+                  onClick={handleExportBackup}
+                  className="w-full bg-[#11151D] border border-[#232938] hover:border-[#8EA6FF] text-[#F3F5F7] py-3 rounded-xl font-mono text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[18px]">download</span>
+                  <span>Export JSON Backup</span>
+                </button>
+
+                <label className="w-full bg-[#11151D] border border-[#232938] hover:border-[#8EA6FF] text-[#F3F5F7] py-3 rounded-xl font-mono text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer">
+                  <span className="material-symbols-outlined text-[18px]">upload</span>
+                  <span>Import JSON Backup</span>
+                  <input type="file" accept=".json" onChange={handleImportBackup} className="hidden" />
+                </label>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* --- MODAL 3: ADD / EDIT TASK BOTTOM SHEET --- */}
+        {isModalOpen && (
+          <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-end justify-center" onClick={() => setIsModalOpen(false)}>
+            <div className="w-full max-w-[760px] bg-[#161B25] border-t border-[#232938] rounded-t-2xl p-6 animate-slide-up" onClick={(e) => e.stopPropagation()}>
+              <div className="w-12 h-1 bg-[#444651] rounded-full mx-auto mb-6" />
+              
+              <form onSubmit={handleSaveTask} className="flex flex-col gap-5">
+                <div className="flex justify-between items-center">
+                  <span className="text-xs font-mono font-bold text-[#8EA6FF] uppercase tracking-wider">
+                    {editingTask ? 'Edit Task' : 'New Task'}
+                  </span>
+                  <button type="button" onClick={() => setIsModalOpen(false)} className="text-[#6E7686] hover:text-white cursor-pointer">
+                    <span className="material-symbols-outlined text-[18px]">close</span>
+                  </button>
+                </div>
+
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  placeholder="I want to..."
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="w-full bg-transparent border-0 border-b border-[#232938] py-2 text-lg text-white placeholder-[#6E7686] focus:outline-none focus:border-[#8EA6FF]"
+                />
+
+                <div className="flex gap-3">
+                  <input
+                    type="date"
+                    required
+                    value={deadlineDate}
+                    onChange={(e) => setDeadlineDate(e.target.value)}
+                    className="bg-[#11151D] border border-[#232938] rounded-full px-4 py-2 text-xs font-mono text-[#F3F5F7] focus:outline-none focus:border-[#8EA6FF]"
+                  />
+                  <input
+                    type="time"
+                    required
+                    value={deadlineTime}
+                    onChange={(e) => setDeadlineTime(e.target.value)}
+                    className="bg-[#11151D] border border-[#232938] rounded-full px-4 py-2 text-xs font-mono text-[#F3F5F7] focus:outline-none focus:border-[#8EA6FF]"
+                  />
+                </div>
+
+                <div className="flex justify-between items-center pt-2">
+                  {editingTask ? (
+                    <button
+                      type="button"
+                      onClick={handleDeleteEditingTask}
+                      className="text-xs font-mono text-[#FFB4AB] hover:underline cursor-pointer flex items-center gap-1"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">delete</span>
+                      <span>Delete Task</span>
+                    </button>
+                  ) : <div />}
+
+                  <div className="flex gap-3">
+                    <button type="button" onClick={() => setIsModalOpen(false)} className="text-xs font-mono text-[#6E7686] hover:text-white cursor-pointer px-3 py-2">
+                      Cancel
+                    </button>
+                    <button type="submit" className="bg-[#8EA6FF] hover:bg-[#B6C4FF] text-[#00164F] font-semibold text-xs px-6 py-2.5 rounded-full active:scale-95 transition-all cursor-pointer">
+                      {editingTask ? 'Update Task' : 'Save Task'}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
       </main>
+    </div>
+  );
+}
+
+// Sub-Component: Individual Task Row
+function TaskRow({ task, onEdit, showFullDate = false }: { task: LocalTask; onEdit: (task: LocalTask) => void; showFullDate?: boolean }) {
+  const handleToggle = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    toggleLocalTaskCompletion(task.id, !task.isCompleted);
+  };
+
+  const getFormattedDeadline = () => {
+    if (!task.dueDate) return '';
+    const d = new Date(task.dueDate);
+    const timeStr = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+    
+    if (showFullDate) {
+      const dateStr = d.toLocaleDateString('en-US', { day: '2-digit', month: 'short' });
+      return `${dateStr} · ${timeStr}`;
+    }
+    return timeStr;
+  };
+
+  return (
+    <div 
+      className={`flex items-center justify-between p-4 border-b border-[#232938] last:border-b-0 transition-all select-none ${
+        task.isCompleted ? 'bg-[#11151D]/30 opacity-60' : 'hover:bg-[#161B25]/50'
+      }`}
+    >
+      {/* Checkbox & Title */}
+      <div className="flex items-center gap-3.5 min-w-0 pr-3 flex-1 cursor-pointer" onClick={handleToggle}>
+        <div 
+          className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors shrink-0 ${
+            task.isCompleted 
+              ? 'bg-[#7FD8A6] border-[#7FD8A6] text-[#002111]' 
+              : 'border-[#444651] hover:border-[#8EA6FF] text-transparent'
+          }`}
+        >
+          <span className="material-symbols-outlined text-[14px] font-bold">check</span>
+        </div>
+
+        <span className={`text-sm font-medium truncate transition-all ${
+          task.isCompleted ? 'line-through text-[#6E7686]' : 'text-[#F3F5F7]'
+        }`}>
+          {task.title}
+        </span>
+      </div>
+
+      {/* Time & Single Edit Action */}
+      <div className="flex items-center gap-2 shrink-0">
+        <span className="text-xs font-mono text-[#A0A8B8] mr-1">{getFormattedDeadline()}</span>
+        
+        {/* Edit Button */}
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onEdit(task);
+          }}
+          className="text-[#6E7686] hover:text-[#8EA6FF] p-1.5 rounded-md hover:bg-[#232938] transition-colors cursor-pointer"
+          aria-label="Edit task"
+        >
+          <span className="material-symbols-outlined text-[16px]">edit</span>
+        </button>
+      </div>
     </div>
   );
 }
