@@ -9,6 +9,7 @@ import { exportLocalData, importLocalData } from '@/lib/data-migration';
 export default function OPlanApp() {
   const [timeStr, setTimeStr] = useState('');
   const [dateStr, setDateStr] = useState('');
+  const [greeting, setGreeting] = useState('Good morning, friend.');
   
   // Modals State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -26,10 +27,12 @@ export default function OPlanApp() {
   const [deadlineDate, setDeadlineDate] = useState('');
   const [deadlineTime, setDeadlineTime] = useState('09:00');
 
-  // Real-time Clock (Asia/Jakarta)
+  // Dynamic Time & Greeting Engine (Asia/Jakarta)
   useEffect(() => {
-    const updateClock = () => {
+    const updateClockAndGreeting = () => {
       const now = new Date();
+      
+      // Real-time Clock Strings
       setTimeStr(
         now.toLocaleTimeString('en-US', {
           timeZone: 'Asia/Jakarta',
@@ -38,6 +41,7 @@ export default function OPlanApp() {
           minute: '2-digit',
         }) + ' WIB'
       );
+      
       setDateStr(
         now.toLocaleDateString('en-US', {
           timeZone: 'Asia/Jakarta',
@@ -46,10 +50,30 @@ export default function OPlanApp() {
           month: 'short',
         })
       );
+
+      // Dynamic Greeting based on WIB hour
+      const jakartaHour = parseInt(
+        now.toLocaleTimeString('en-US', {
+          timeZone: 'Asia/Jakarta',
+          hour12: false,
+          hour: '2-digit',
+        }),
+        10
+      );
+
+      if (jakartaHour >= 5 && jakartaHour < 12) {
+        setGreeting('Good morning, friend.');
+      } else if (jakartaHour >= 12 && jakartaHour < 15) {
+        setGreeting('Good afternoon, friend.');
+      } else if (jakartaHour >= 15 && jakartaHour < 18) {
+        setGreeting('Good evening, friend.');
+      } else {
+        setGreeting('Good night, friend.');
+      }
     };
 
-    updateClock();
-    const interval = setInterval(updateClock, 1000);
+    updateClockAndGreeting();
+    const interval = setInterval(updateClockAndGreeting, 1000);
     return () => clearInterval(interval);
   }, []);
 
@@ -242,7 +266,7 @@ export default function OPlanApp() {
 
           {/* Greeting & Real-time Clock */}
           <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1">
-            <h2 className="text-xl sm:text-2xl font-semibold text-white tracking-tight">Good morning, friend.</h2>
+            <h2 className="text-xl sm:text-2xl font-semibold text-white tracking-tight">{greeting}</h2>
             <div className="flex items-center gap-2 text-xs font-mono text-[#A0A8B8]">
               <span>{dateStr}</span>
               <span>•</span>
