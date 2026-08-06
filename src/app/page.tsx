@@ -27,7 +27,6 @@ export default function OPlanApp() {
   
   // Filter Mode: ALL | TODAY | WEEK | MONTH
   const [filterMode, setFilterMode] = useState<'ALL' | 'TODAY' | 'WEEK' | 'MONTH'>('ALL');
-  const [quickInputTitle, setQuickInputTitle] = useState('');
   const [showCompleted, setShowCompleted] = useState(false);
 
   // Form Task State
@@ -211,7 +210,7 @@ export default function OPlanApp() {
 
   const handleSaveTask = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const taskTitle = title.trim() || quickInputTitle.trim();
+    const taskTitle = title.trim();
     if (!taskTitle) return;
 
     const isoString = new Date(`${deadlineDate || todayISO}T${deadlineTime || '23:59'}:00`).toISOString();
@@ -236,7 +235,6 @@ export default function OPlanApp() {
     }
 
     setTitle('');
-    setQuickInputTitle('');
     setIsModalOpen(false);
   };
 
@@ -263,8 +261,9 @@ export default function OPlanApp() {
     setEditingTask(null);
     setTitle('');
     const today = new Date().toISOString().split('T')[0];
+    const nowTime = new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' });
     setDeadlineDate(today);
-    setDeadlineTime('09:00');
+    setDeadlineTime(nowTime);
     setIsModalOpen(true);
   };
 
@@ -295,7 +294,6 @@ export default function OPlanApp() {
 
   return (
     <div className="min-h-screen w-full bg-[#0B0D12] text-[#F3F5F7] flex justify-center antialiased">
-      {/* Container Max 960px untuk Desktop & Mobile */}
       <main className="w-full max-w-[960px] min-h-screen flex flex-col px-4 sm:px-8 py-4 pb-32 relative">
         
         {/* Top Header Bar */}
@@ -458,27 +456,15 @@ export default function OPlanApp() {
               </section>
             )}
 
-            {/* Quick Input Row */}
+            {/* Clean Single Add Task Button (Replaces Quick Input) */}
             <div className="pt-2">
-              <div className="relative w-full">
-                <input
-                  type="text"
-                  placeholder="Add a new task... (Press Enter)"
-                  value={quickInputTitle}
-                  onChange={(e) => setQuickInputTitle(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleSaveTask();
-                  }}
-                  className="w-full bg-transparent border-0 border-b border-[#232938] py-3 pr-10 text-sm text-white placeholder-[#6E7686] focus:outline-none focus:border-[#8EA6FF] transition-colors"
-                />
-                <button
-                  onClick={() => handleSaveTask()}
-                  className="absolute right-0 top-1/2 -translate-y-1/2 text-[#6E7686] hover:text-[#8EA6FF] p-1 transition-colors cursor-pointer"
-                  aria-label="Add Task"
-                >
-                  <span className="material-symbols-outlined text-[20px]">add</span>
-                </button>
-              </div>
+              <button
+                onClick={handleOpenCreate}
+                className="w-full py-3.5 px-4 rounded-xl border border-dashed border-[#232938] hover:border-[#8EA6FF]/50 bg-[#11151D]/40 hover:bg-[#161B25] text-[#8EA6FF] text-xs font-mono font-medium flex items-center justify-center gap-2 transition-all cursor-pointer group active:scale-[0.99]"
+              >
+                <span className="material-symbols-outlined text-[18px] group-hover:scale-110 transition-transform">add</span>
+                <span>Add New Task</span>
+              </button>
             </div>
 
           </div>
@@ -634,7 +620,7 @@ export default function OPlanApp() {
           </div>
         )}
 
-        {/* --- MODAL 3: ADD / EDIT TASK BOTTOM SHEET (FIXED NATIVE PICKERS) --- */}
+        {/* --- MODAL 3: ADD / EDIT TASK BOTTOM SHEET --- */}
         {isModalOpen && (
           <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setIsModalOpen(false)}>
             <div className="w-full max-w-[760px] bg-[#161B25] border-t sm:border border-[#232938] rounded-t-2xl sm:rounded-2xl p-6 animate-slide-up" onClick={(e) => e.stopPropagation()}>
@@ -660,7 +646,6 @@ export default function OPlanApp() {
                   className="w-full bg-transparent border-0 border-b border-[#232938] py-2 text-lg text-white placeholder-[#6E7686] focus:outline-none focus:border-[#8EA6FF]"
                 />
 
-                {/* Native Picker Trigger Interactivity Fix */}
                 <div className="flex flex-col sm:flex-row gap-3">
                   <div className="flex-1 flex flex-col gap-1">
                     <label className="text-[10px] font-mono text-[#A0A8B8] uppercase">Deadline Date</label>
