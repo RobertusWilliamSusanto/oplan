@@ -456,7 +456,7 @@ export default function OPlanApp() {
               </section>
             )}
 
-            {/* Tombol Add Task Dashed Minimalis */}
+            {/* Tombol Utama Add Task Dashed Minimalis */}
             <div className="pt-2">
               <button
                 onClick={handleOpenCreate}
@@ -519,16 +519,6 @@ export default function OPlanApp() {
           </div>
 
         </div>
-
-        {/* Floating Action Button (Selalu Aktif di Pojok Kanan Bawah untuk Desktop & Mobile) */}
-        <button
-          onClick={handleOpenCreate}
-          className="fixed bottom-6 right-6 w-14 h-14 rounded-full bg-[#8EA6FF] text-[#00164F] flex items-center justify-center shadow-xl shadow-[#8EA6FF]/20 active:scale-95 hover:scale-105 transition-all duration-200 z-40 cursor-pointer"
-          aria-label="Add New Task Modal"
-          title="Add New Task"
-        >
-          <span className="material-symbols-outlined text-[28px]">add</span>
-        </button>
 
         {/* --- MODAL 1: CALENDAR / FILTER MODAL --- */}
         {isCalendarOpen && (
@@ -621,7 +611,7 @@ export default function OPlanApp() {
           </div>
         )}
 
-        {/* --- MODAL 3: ADD / EDIT TASK MODAL (Center on Desktop) --- */}
+        {/* --- MODAL 3: ADD / EDIT TASK MODAL --- */}
         {isModalOpen && (
           <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setIsModalOpen(false)}>
             <div className="w-full max-w-[540px] bg-[#161B25] border-t sm:border border-[#232938] rounded-t-2xl sm:rounded-2xl p-6 shadow-2xl animate-slide-up" onClick={(e) => e.stopPropagation()}>
@@ -650,7 +640,6 @@ export default function OPlanApp() {
                   />
                 </div>
 
-                {/* Date & Time Selectors */}
                 <div className="flex flex-col sm:flex-row gap-3">
                   <div className="flex-1 flex flex-col gap-1.5">
                     <label className="text-[10px] font-mono text-[#A0A8B8] uppercase">Deadline Date</label>
