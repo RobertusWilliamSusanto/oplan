@@ -456,11 +456,11 @@ export default function OPlanApp() {
               </section>
             )}
 
-            {/* Clean Single Add Task Button (Replaces Quick Input) */}
+            {/* Tombol Add Task Dashed Minimalis */}
             <div className="pt-2">
               <button
                 onClick={handleOpenCreate}
-                className="w-full py-3.5 px-4 rounded-xl border border-dashed border-[#232938] hover:border-[#8EA6FF]/50 bg-[#11151D]/40 hover:bg-[#161B25] text-[#8EA6FF] text-xs font-mono font-medium flex items-center justify-center gap-2 transition-all cursor-pointer group active:scale-[0.99]"
+                className="w-full py-3.5 px-4 rounded-xl border border-dashed border-[#232938] hover:border-[#8EA6FF]/60 bg-[#11151D]/40 hover:bg-[#161B25] text-[#8EA6FF] text-xs font-mono font-medium flex items-center justify-center gap-2 transition-all cursor-pointer group active:scale-[0.99]"
               >
                 <span className="material-symbols-outlined text-[18px] group-hover:scale-110 transition-transform">add</span>
                 <span>Add New Task</span>
@@ -520,11 +520,12 @@ export default function OPlanApp() {
 
         </div>
 
-        {/* Floating Action Button (Mobile Only) */}
+        {/* Floating Action Button (Selalu Aktif di Pojok Kanan Bawah untuk Desktop & Mobile) */}
         <button
           onClick={handleOpenCreate}
-          className="fixed bottom-6 right-6 w-14 h-14 rounded-full bg-[#8EA6FF] text-[#00164F] flex items-center justify-center shadow-xl shadow-[#8EA6FF]/10 active:scale-95 hover:scale-105 transition-all duration-200 z-40 cursor-pointer md:hidden"
-          aria-label="Open New Task Form"
+          className="fixed bottom-6 right-6 w-14 h-14 rounded-full bg-[#8EA6FF] text-[#00164F] flex items-center justify-center shadow-xl shadow-[#8EA6FF]/20 active:scale-95 hover:scale-105 transition-all duration-200 z-40 cursor-pointer"
+          aria-label="Add New Task Modal"
+          title="Add New Task"
         >
           <span className="material-symbols-outlined text-[28px]">add</span>
         </button>
@@ -620,14 +621,14 @@ export default function OPlanApp() {
           </div>
         )}
 
-        {/* --- MODAL 3: ADD / EDIT TASK BOTTOM SHEET --- */}
+        {/* --- MODAL 3: ADD / EDIT TASK MODAL (Center on Desktop) --- */}
         {isModalOpen && (
           <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setIsModalOpen(false)}>
-            <div className="w-full max-w-[760px] bg-[#161B25] border-t sm:border border-[#232938] rounded-t-2xl sm:rounded-2xl p-6 animate-slide-up" onClick={(e) => e.stopPropagation()}>
+            <div className="w-full max-w-[540px] bg-[#161B25] border-t sm:border border-[#232938] rounded-t-2xl sm:rounded-2xl p-6 shadow-2xl animate-slide-up" onClick={(e) => e.stopPropagation()}>
               <div className="w-12 h-1 bg-[#444651] rounded-full mx-auto mb-6 sm:hidden" />
               
               <form onSubmit={handleSaveTask} className="flex flex-col gap-5">
-                <div className="flex justify-between items-center">
+                <div className="flex justify-between items-center border-b border-[#232938] pb-3">
                   <span className="text-xs font-mono font-bold text-[#8EA6FF] uppercase tracking-wider">
                     {editingTask ? 'Edit Task' : 'New Task'}
                   </span>
@@ -636,18 +637,22 @@ export default function OPlanApp() {
                   </button>
                 </div>
 
-                <input
-                  type="text"
-                  required
-                  autoFocus
-                  placeholder="I want to..."
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  className="w-full bg-transparent border-0 border-b border-[#232938] py-2 text-lg text-white placeholder-[#6E7686] focus:outline-none focus:border-[#8EA6FF]"
-                />
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[10px] font-mono text-[#A0A8B8] uppercase">Task Title</label>
+                  <input
+                    type="text"
+                    required
+                    autoFocus
+                    placeholder="Contoh: Makan, Bikin Proposal..."
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    className="w-full bg-[#11151D] border border-[#232938] rounded-xl px-4 py-3 text-sm text-white placeholder-[#6E7686] focus:outline-none focus:border-[#8EA6FF]"
+                  />
+                </div>
 
+                {/* Date & Time Selectors */}
                 <div className="flex flex-col sm:flex-row gap-3">
-                  <div className="flex-1 flex flex-col gap-1">
+                  <div className="flex-1 flex flex-col gap-1.5">
                     <label className="text-[10px] font-mono text-[#A0A8B8] uppercase">Deadline Date</label>
                     <input
                       type="date"
@@ -659,7 +664,7 @@ export default function OPlanApp() {
                     />
                   </div>
 
-                  <div className="flex-1 flex flex-col gap-1">
+                  <div className="flex-1 flex flex-col gap-1.5">
                     <label className="text-[10px] font-mono text-[#A0A8B8] uppercase">Deadline Time</label>
                     <input
                       type="time"
