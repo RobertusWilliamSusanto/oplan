@@ -295,7 +295,7 @@ export default function OPlanApp() {
 
   return (
     <div className="min-h-screen w-full bg-[#0B0D12] text-[#F3F5F7] flex justify-center antialiased">
-      {/* Expanded Container for Desktop (Max 960px) */}
+      {/* Container Max 960px untuk Desktop & Mobile */}
       <main className="w-full max-w-[960px] min-h-screen flex flex-col px-4 sm:px-8 py-4 pb-32 relative">
         
         {/* Top Header Bar */}
@@ -338,10 +338,10 @@ export default function OPlanApp() {
           </div>
         </header>
 
-        {/* Responsive Desktop Grid Layout */}
+        {/* Responsive Grid Layout */}
         <div className="flex-1 grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
           
-          {/* LEFT / MAIN COLUMN: Task Feed (8 Cols on Desktop) */}
+          {/* LEFT / MAIN COLUMN: Task Feed */}
           <div className="md:col-span-8 flex flex-col gap-6 w-full">
             
             {/* FILTERED MODE */}
@@ -483,7 +483,7 @@ export default function OPlanApp() {
 
           </div>
 
-          {/* RIGHT COLUMN: Ultra-Minimalist OPlan OS Sidebar (4 Cols on Desktop) */}
+          {/* RIGHT COLUMN: Minimalist OPlan OS Sidebar Card */}
           <div className="md:col-span-4 w-full md:sticky md:top-24 flex flex-col gap-4">
             {filterMode === 'ALL' && briefData && briefData.topPriorities.length > 0 && (
               <aside className="bg-[#11151D] border-l-2 border-l-[#8EA6FF] border-y border-r border-[#232938] rounded-r-2xl rounded-l-md p-4 flex flex-col gap-3.5 shadow-sm">
@@ -634,19 +634,19 @@ export default function OPlanApp() {
           </div>
         )}
 
-        {/* --- MODAL 3: ADD / EDIT TASK BOTTOM SHEET --- */}
+        {/* --- MODAL 3: ADD / EDIT TASK BOTTOM SHEET (FIXED NATIVE PICKERS) --- */}
         {isModalOpen && (
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-end justify-center" onClick={() => setIsModalOpen(false)}>
-            <div className="w-full max-w-[760px] bg-[#161B25] border-t border-[#232938] rounded-t-2xl p-6 animate-slide-up" onClick={(e) => e.stopPropagation()}>
-              <div className="w-12 h-1 bg-[#444651] rounded-full mx-auto mb-6" />
+          <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setIsModalOpen(false)}>
+            <div className="w-full max-w-[760px] bg-[#161B25] border-t sm:border border-[#232938] rounded-t-2xl sm:rounded-2xl p-6 animate-slide-up" onClick={(e) => e.stopPropagation()}>
+              <div className="w-12 h-1 bg-[#444651] rounded-full mx-auto mb-6 sm:hidden" />
               
               <form onSubmit={handleSaveTask} className="flex flex-col gap-5">
                 <div className="flex justify-between items-center">
                   <span className="text-xs font-mono font-bold text-[#8EA6FF] uppercase tracking-wider">
                     {editingTask ? 'Edit Task' : 'New Task'}
                   </span>
-                  <button type="button" onClick={() => setIsModalOpen(false)} className="text-[#6E7686] hover:text-white cursor-pointer">
-                    <span className="material-symbols-outlined text-[18px]">close</span>
+                  <button type="button" onClick={() => setIsModalOpen(false)} className="text-[#6E7686] hover:text-white cursor-pointer p-1">
+                    <span className="material-symbols-outlined text-[20px]">close</span>
                   </button>
                 </div>
 
@@ -660,24 +660,34 @@ export default function OPlanApp() {
                   className="w-full bg-transparent border-0 border-b border-[#232938] py-2 text-lg text-white placeholder-[#6E7686] focus:outline-none focus:border-[#8EA6FF]"
                 />
 
-                <div className="flex gap-3">
-                  <input
-                    type="date"
-                    required
-                    value={deadlineDate}
-                    onChange={(e) => setDeadlineDate(e.target.value)}
-                    className="bg-[#11151D] border border-[#232938] rounded-full px-4 py-2 text-xs font-mono text-[#F3F5F7] focus:outline-none focus:border-[#8EA6FF]"
-                  />
-                  <input
-                    type="time"
-                    required
-                    value={deadlineTime}
-                    onChange={(e) => setDeadlineTime(e.target.value)}
-                    className="bg-[#11151D] border border-[#232938] rounded-full px-4 py-2 text-xs font-mono text-[#F3F5F7] focus:outline-none focus:border-[#8EA6FF]"
-                  />
+                {/* Native Picker Trigger Interactivity Fix */}
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <div className="flex-1 flex flex-col gap-1">
+                    <label className="text-[10px] font-mono text-[#A0A8B8] uppercase">Deadline Date</label>
+                    <input
+                      type="date"
+                      required
+                      value={deadlineDate}
+                      onChange={(e) => setDeadlineDate(e.target.value)}
+                      onClick={(e) => e.currentTarget.showPicker && e.currentTarget.showPicker()}
+                      className="w-full bg-[#11151D] border border-[#232938] rounded-xl px-4 py-2.5 text-xs font-mono text-white focus:outline-none focus:border-[#8EA6FF] cursor-pointer color-scheme-dark"
+                    />
+                  </div>
+
+                  <div className="flex-1 flex flex-col gap-1">
+                    <label className="text-[10px] font-mono text-[#A0A8B8] uppercase">Deadline Time</label>
+                    <input
+                      type="time"
+                      required
+                      value={deadlineTime}
+                      onChange={(e) => setDeadlineTime(e.target.value)}
+                      onClick={(e) => e.currentTarget.showPicker && e.currentTarget.showPicker()}
+                      className="w-full bg-[#11151D] border border-[#232938] rounded-xl px-4 py-2.5 text-xs font-mono text-white focus:outline-none focus:border-[#8EA6FF] cursor-pointer color-scheme-dark"
+                    />
+                  </div>
                 </div>
 
-                <div className="flex justify-between items-center pt-2">
+                <div className="flex justify-between items-center pt-3 border-t border-[#232938]">
                   {editingTask ? (
                     <button
                       type="button"
@@ -689,7 +699,7 @@ export default function OPlanApp() {
                     </button>
                   ) : <div />}
 
-                  <div className="flex gap-3">
+                  <div className="flex gap-3 ml-auto">
                     <button type="button" onClick={() => setIsModalOpen(false)} className="text-xs font-mono text-[#6E7686] hover:text-white cursor-pointer px-3 py-2">
                       Cancel
                     </button>
