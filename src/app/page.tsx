@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, memo, useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type LocalTask } from '@/lib/db';
 import { addLocalTask, toggleLocalTaskCompletion, deleteLocalTask } from '@/lib/task-repository';
@@ -14,30 +14,11 @@ interface TodayBriefData {
   totalFocusMins: number;
 }
 
-export default function OPlanApp() {
+// 1. ISOLATED REALTIME CLOCK COMPONENT (Zero Root Dashboard Re-renders)
+const RealtimeClock = memo(function RealtimeClock() {
   const [timeStr, setTimeStr] = useState('');
   const [dateStr, setDateStr] = useState('');
   const [greeting, setGreeting] = useState('Good evening, friend.');
-  
-  // Modals State
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
-  const [editingTask, setEditingTask] = useState<LocalTask | null>(null);
-  
-  // Filter Mode: ALL | TODAY | WEEK | MONTH
-  const [filterMode, setFilterMode] = useState<'ALL' | 'TODAY' | 'WEEK' | 'MONTH'>('ALL');
-  const [showCompleted, setShowCompleted] = useState(false);
-
-  // Form Task State
-  const [title, setTitle] = useState('');
-  const [deadlineDate, setDeadlineDate] = useState('');
-  const [deadlineTime, setDeadlineTime] = useState('09:00');
-
-  // Today Brief Engine State
-  const [briefData, setBriefData] = useState<TodayBriefData | null>(null);
-
-  // Dynamic Time & Greeting Engine (Asia/Jakarta)
   useEffect(() => {
     const updateClockAndGreeting = () => {
       const now = new Date();
@@ -85,16 +66,44 @@ export default function OPlanApp() {
     return () => clearInterval(interval);
   }, []);
 
-  useEffect(() => {
-    const today = new Date().toISOString().split('T')[0];
-    if (!editingTask) {
-      setDeadlineDate(today);
-    }
-  }, [isModalOpen, editingTask]);
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1">
+      <h2 className="text-xl sm:text-2xl font-semibold text-white tracking-tight">{greeting}</h2>
+      <div className="flex items-center gap-2 text-xs font-mono text-[#A0A8B8]">
+        <span>{dateStr}</span>
+        <span>•</span>
+        <span className="text-[#8EA6FF]">{timeStr}</span>
+      </div>
+    </div>
+  );
+});
+
+export default function OPlanApp() {
+  // Modals State
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<LocalTask | null>(null);
+  
+  // Filter Mode: ALL | TODAY | WEEK | MONTH
+  const [filterMode, setFilterMode] = useState<'ALL' | 'TODAY' | 'WEEK' | 'MONTH'>('ALL');
+  const [showCompleted, setShowCompleted] = useState(false);
+
+  // Form Task State
+  const [title, setTitle] = useState('');
+  const [deadlineDate, setDeadlineDate] = useState('');
+  const [deadlineTime, setDeadlineTime] = useState('09:00');
+
+  // Ref untuk Focus Auto-Select Modal Input (P2/P3 Requirement)
+  const titleInputRef = useRef<HTMLInputElement>(null);
 
   // Dexie IndexedDB Live Query
-  const tasks = useLiveQuery(() => db.tasks.toArray()) || [];
+  const rawTasks = useLiveQuery(() => db.tasks.toArray());
   
+  // Safe Empty Array Fallback Memoized
+  const tasks = useMemo(() => rawTasks || [], [rawTasks]);
+
+  // Helper Sorting: Deadline terdekat di posisi paling atas
   const sortByDeadlineAsc = (list: LocalTask[]) => {
     return [...list].sort((a, b) => {
       if (!a.dueDate) return 1;
@@ -103,21 +112,41 @@ export default function OPlanApp() {
     });
   };
 
-  const activeTasks = tasks.filter((t) => !t.isCompleted);
-  const completedTasks = sortByDeadlineAsc(tasks.filter((t) => t.isCompleted));
-
+  // Static Date Markers Derived Per Render Cycle
   const now = new Date();
+  const nowTimestamp = now.getTime();
   const todayISO = now.toISOString().split('T')[0];
 
-  const tomorrowObj = new Date();
-  tomorrowObj.setDate(tomorrowObj.getDate() + 1);
-  const tomorrowISO = tomorrowObj.toISOString().split('T')[0];
+  const tomorrowISO = useMemo(() => {
+    const tomorrowObj = new Date();
+    tomorrowObj.setDate(tomorrowObj.getDate() + 1);
+    return tomorrowObj.toISOString().split('T')[0];
+  }, []);
 
-  const nextWeekObj = new Date();
-  nextWeekObj.setDate(nextWeekObj.getDate() + 7);
+  const nextWeekObj = useMemo(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    return d;
+  }, []);
 
-  const nextMonthObj = new Date();
-  nextMonthObj.setDate(nextMonthObj.getDate() + 30);
+  const nextMonthObj = useMemo(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 30);
+    return d;
+  }, []);
+
+  // MEMOIZED TASKS & FILTERING (Zero Cascading Renders)
+  const activeTasks = useMemo(() => {
+    return tasks.filter((t) => !t.isCompleted);
+  }, [tasks]);
+
+  const completedTasks = useMemo(() => {
+    return sortByDeadlineAsc(tasks.filter((t) => t.isCompleted));
+  }, [tasks]);
+
+  const filteredTasks = useMemo(() => {
+    return activeTasks;
+  }, [activeTasks]);
 
   // Decision Engine
   useEffect(() => {
@@ -177,8 +206,6 @@ export default function OPlanApp() {
       totalFocusMins: totalFocusMins || topPriorities.length * 45,
     });
   }, [tasks]);
-
-  const getFilteredActiveTasks = () => {
     const filtered = activeTasks.filter((t) => {
       if (!t.dueDate) return filterMode === 'ALL';
       const taskDate = new Date(t.dueDate);
@@ -196,9 +223,132 @@ export default function OPlanApp() {
     });
 
     return sortByDeadlineAsc(filtered);
+  }, [activeTasks, filterMode, todayISO, nextWeekObj, nextMonthObj]);
+
+  const todayTasks = useMemo(() => {
+    return sortByDeadlineAsc(activeTasks.filter((t) => t.dueDate && t.dueDate.startsWith(todayISO)));
+  }, [activeTasks, todayISO]);
+
+  const tomorrowTasks = useMemo(() => {
+    return sortByDeadlineAsc(activeTasks.filter((t) => t.dueDate && t.dueDate.startsWith(tomorrowISO)));
+  }, [activeTasks, tomorrowISO]);
+
+  const upcomingTasks = useMemo(() => {
+    return sortByDeadlineAsc(
+      activeTasks.filter(
+        (t) => !t.dueDate || (!t.dueDate.startsWith(todayISO) && !t.dueDate.startsWith(tomorrowISO))
+      )
+    );
+  }, [activeTasks, todayISO, tomorrowISO]);
+
+  // DERIVED STATE: OPlan OS Decision Engine
+  const briefData: TodayBriefData | null = useMemo(() => {
+    if (activeTasks.length === 0) return null;
+
+    const currentTime = nowTimestamp;
+    const endOfToday = new Date(`${todayISO}T23:59:59`).getTime();
+    const next24Hours = currentTime + 24 * 60 * 60 * 1000;
+
+    const scored = activeTasks.map((task) => {
+      let score = 0;
+      if (task.priority === 'HIGH') score += 50;
+      if (task.priority === 'MED') score += 20;
+
+      if (task.dueDate) {
+        const dueTime = new Date(task.dueDate).getTime();
+        if (dueTime < currentTime) score += 150;
+        else if (dueTime <= endOfToday) score += 100;
+        else if (dueTime <= next24Hours) score += 60;
+      }
+      return { task, score };
+    });
+
+    scored.sort((a, b) => b.score - a.score);
+    const sortedTasks = scored.map((s) => s.task);
+
+    const topPriorities = sortedTasks.slice(0, 3);
+    const urgentDeadlines = activeTasks.filter(
+      (t) => t.dueDate && new Date(t.dueDate).getTime() <= next24Hours
+    );
+    const atRiskTasks = activeTasks.filter(
+      (t) => t.dueDate && new Date(t.dueDate).getTime() < currentTime
+    );
+
+    const totalFocusMins = activeTasks
+      .filter((t) => t.dueDate && t.dueDate.startsWith(todayISO))
+      .reduce((acc, curr) => acc + (curr.durationMins || 45), 0);
+
+    let suggestedNextAction = 'Semua tugas terorganisir dengan baik.';
+    if (topPriorities.length > 0) {
+      const top = topPriorities[0];
+      if (top.dueDate && new Date(top.dueDate).getTime() < currentTime) {
+        suggestedNextAction = `'${top.title}' melewati deadline!`;
+      } else {
+        suggestedNextAction = `Fokus utama: '${top.title}'`;
+      }
+    }
+
+    return {
+      topPriorities,
+      urgentDeadlines,
+      atRiskTasks,
+      suggestedNextAction,
+      totalFocusMins: totalFocusMins || topPriorities.length * 45,
+    };
+  }, [activeTasks, todayISO, nowTimestamp]);
+
+  // Focus Auto-Select Input Ref saat Modal Terbuka
+  useEffect(() => {
+    if (isModalOpen) {
+      const timer = setTimeout(() => {
+        if (titleInputRef.current) {
+          titleInputRef.current.focus();
+          titleInputRef.current.select();
+        }
+      }, 50);
+      return () => clearTimeout(timer);
+    }
+  }, [isModalOpen]);
+
+  // Form & Action Handlers
+  const handleOpenCreate = () => {
+    setEditingTask(null);
+    setTitle('');
+    const today = new Date().toISOString().split('T')[0];
+    const nowTime = new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' });
+    setDeadlineDate(today);
+    setDeadlineTime(nowTime);
+    setIsModalOpen(true);
   };
 
-  const filteredTasks = getFilteredActiveTasks();
+  // GLOBAL KEYBOARD ACCESSIBILITY LISTENERS ('N' and 'ESC')
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) {
+        if (e.key === 'Escape') {
+          setIsModalOpen(false);
+          setIsSettingsOpen(false);
+          setIsCalendarOpen(false);
+        }
+        return;
+      }
+
+      if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault();
+        handleOpenCreate();
+      }
+
+      if (e.key === 'Escape') {
+        setIsModalOpen(false);
+        setIsSettingsOpen(false);
+        setIsCalendarOpen(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   const todayTasks = sortByDeadlineAsc(activeTasks.filter((t) => t.dueDate && t.dueDate.startsWith(todayISO)));
   const tomorrowTasks = sortByDeadlineAsc(activeTasks.filter((t) => t.dueDate && t.dueDate.startsWith(tomorrowISO)));
@@ -266,7 +416,6 @@ export default function OPlanApp() {
     setDeadlineTime(nowTime);
     setIsModalOpen(true);
   };
-
   const handleExportBackup = async () => {
     const jsonStr = await exportLocalData();
     const blob = new Blob([jsonStr], { type: 'application/json' });
@@ -325,15 +474,8 @@ export default function OPlanApp() {
             </button>
           </div>
 
-          {/* Greeting & Real-time Clock */}
-          <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1">
-            <h2 className="text-xl sm:text-2xl font-semibold text-white tracking-tight">{greeting}</h2>
-            <div className="flex items-center gap-2 text-xs font-mono text-[#A0A8B8]">
-              <span>{dateStr}</span>
-              <span>•</span>
-              <span className="text-[#8EA6FF]">{timeStr}</span>
-            </div>
-          </div>
+          {/* Isolated Realtime Clock Rendering */}
+          <RealtimeClock />
         </header>
 
         {/* Responsive Grid Layout */}
@@ -460,10 +602,13 @@ export default function OPlanApp() {
             <div className="pt-2">
               <button
                 onClick={handleOpenCreate}
-                className="w-full py-3.5 px-4 rounded-xl border border-dashed border-[#232938] hover:border-[#8EA6FF]/60 bg-[#11151D]/40 hover:bg-[#161B25] text-[#8EA6FF] text-xs font-mono font-medium flex items-center justify-center gap-2 transition-all cursor-pointer group active:scale-[0.99]"
+                className="w-full py-3.5 px-4 rounded-xl border border-dashed border-[#232938] hover:border-[#8EA6FF]/60 bg-[#11151D]/40 hover:bg-[#161B25] text-[#8EA6FF] text-xs font-mono font-medium flex items-center justify-between transition-all cursor-pointer group active:scale-[0.99]"
               >
-                <span className="material-symbols-outlined text-[18px] group-hover:scale-110 transition-transform">add</span>
-                <span>Add New Task</span>
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[18px] group-hover:scale-110 transition-transform">add</span>
+                  <span>Add New Task</span>
+                </div>
+                <span className="text-[10px] text-[#6E7686] border border-[#232938] px-1.5 py-0.5 rounded font-mono">Press &apos;N&apos;</span>
               </button>
             </div>
 
@@ -506,7 +651,7 @@ export default function OPlanApp() {
                           <span className="text-[#8EA6FF] font-mono font-bold text-[10px]">{idx + 1}.</span>
                           <span className="text-white font-medium truncate">{task.title}</span>
                         </div>
-                        {task.dueDate && new Date(task.dueDate).getTime() < Date.now() && (
+{task.dueDate && new Date(task.dueDate).getTime() < nowTimestamp && (
                           <span className="text-[9px] font-mono text-[#FFB4AB] bg-[#FFB4AB]/10 px-1 py-0.5 rounded shrink-0">OVERDUE</span>
                         )}
                       </div>
@@ -522,11 +667,17 @@ export default function OPlanApp() {
 
         {/* --- MODAL 1: CALENDAR / FILTER MODAL --- */}
         {isCalendarOpen && (
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4" onClick={() => setIsCalendarOpen(false)}>
+          <div 
+            className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4" 
+            onClick={() => setIsCalendarOpen(false)}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="calendar-modal-title"
+          >
             <div className="w-full max-w-[360px] bg-[#161B25] border border-[#232938] rounded-2xl p-6 flex flex-col gap-4 animate-slide-up" onClick={(e) => e.stopPropagation()}>
               <div className="flex justify-between items-center border-b border-[#232938] pb-3">
-                <h3 className="font-semibold text-white text-base">Filter Deadline</h3>
-                <button onClick={() => setIsCalendarOpen(false)} className="text-[#6E7686] hover:text-white cursor-pointer">
+                <h3 id="calendar-modal-title" className="font-semibold text-white text-base">Filter Deadline</h3>
+                <button onClick={() => setIsCalendarOpen(false)} className="text-[#6E7686] hover:text-white cursor-pointer p-1" aria-label="Close Filter Modal">
                   <span className="material-symbols-outlined text-[18px]">close</span>
                 </button>
               </div>
@@ -534,7 +685,7 @@ export default function OPlanApp() {
               <div className="flex flex-col gap-2">
                 <button
                   onClick={() => { setFilterMode('ALL'); setIsCalendarOpen(false); }}
-                  className={`p-3 rounded-xl font-mono text-xs text-left transition-colors flex justify-between items-center cursor-pointer ${
+                  className={`p-3.5 rounded-xl font-mono text-xs text-left transition-colors flex justify-between items-center cursor-pointer min-h-[44px] ${
                     filterMode === 'ALL' ? 'bg-[#8EA6FF] text-[#00164F] font-bold' : 'bg-[#11151D] text-[#F3F5F7] hover:bg-[#232938]'
                   }`}
                 >
@@ -544,7 +695,7 @@ export default function OPlanApp() {
 
                 <button
                   onClick={() => { setFilterMode('TODAY'); setIsCalendarOpen(false); }}
-                  className={`p-3 rounded-xl font-mono text-xs text-left transition-colors flex justify-between items-center cursor-pointer ${
+                  className={`p-3.5 rounded-xl font-mono text-xs text-left transition-colors flex justify-between items-center cursor-pointer min-h-[44px] ${
                     filterMode === 'TODAY' ? 'bg-[#8EA6FF] text-[#00164F] font-bold' : 'bg-[#11151D] text-[#F3F5F7] hover:bg-[#232938]'
                   }`}
                 >
@@ -554,7 +705,7 @@ export default function OPlanApp() {
 
                 <button
                   onClick={() => { setFilterMode('WEEK'); setIsCalendarOpen(false); }}
-                  className={`p-3 rounded-xl font-mono text-xs text-left transition-colors flex justify-between items-center cursor-pointer ${
+                  className={`p-3.5 rounded-xl font-mono text-xs text-left transition-colors flex justify-between items-center cursor-pointer min-h-[44px] ${
                     filterMode === 'WEEK' ? 'bg-[#8EA6FF] text-[#00164F] font-bold' : 'bg-[#11151D] text-[#F3F5F7] hover:bg-[#232938]'
                   }`}
                 >
@@ -564,7 +715,7 @@ export default function OPlanApp() {
 
                 <button
                   onClick={() => { setFilterMode('MONTH'); setIsCalendarOpen(false); }}
-                  className={`p-3 rounded-xl font-mono text-xs text-left transition-colors flex justify-between items-center cursor-pointer ${
+                  className={`p-3.5 rounded-xl font-mono text-xs text-left transition-colors flex justify-between items-center cursor-pointer min-h-[44px] ${
                     filterMode === 'MONTH' ? 'bg-[#8EA6FF] text-[#00164F] font-bold' : 'bg-[#11151D] text-[#F3F5F7] hover:bg-[#232938]'
                   }`}
                 >
@@ -578,30 +729,36 @@ export default function OPlanApp() {
 
         {/* --- MODAL 2: SETTINGS / BACKUP MODAL --- */}
         {isSettingsOpen && (
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4" onClick={() => setIsSettingsOpen(false)}>
+          <div 
+            className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4" 
+            onClick={() => setIsSettingsOpen(false)}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="settings-modal-title"
+          >
             <div className="w-full max-w-[400px] bg-[#161B25] border border-[#232938] rounded-2xl p-6 flex flex-col gap-5 animate-slide-up" onClick={(e) => e.stopPropagation()}>
               <div className="flex justify-between items-center border-b border-[#232938] pb-3">
-                <h3 className="font-semibold text-white text-base">Local Settings & Backup</h3>
-                <button onClick={() => setIsSettingsOpen(false)} className="text-[#6E7686] hover:text-white cursor-pointer">
+                <h3 id="settings-modal-title" className="font-semibold text-white text-base">Local Settings & Backup</h3>
+                <button onClick={() => setIsSettingsOpen(false)} className="text-[#6E7686] hover:text-white cursor-pointer p-1" aria-label="Close Settings Modal">
                   <span className="material-symbols-outlined text-[18px]">close</span>
                 </button>
               </div>
 
               <div className="flex flex-col gap-3">
-                <div className="p-3 bg-[#11151D] rounded-xl border border-[#232938] flex justify-between items-center text-xs font-mono">
+                <div className="p-3.5 bg-[#11151D] rounded-xl border border-[#232938] flex justify-between items-center text-xs font-mono">
                   <span className="text-[#A0A8B8]">Engine</span>
                   <span className="text-[#7FD8A6]">IndexedDB (Offline)</span>
                 </div>
 
                 <button
                   onClick={handleExportBackup}
-                  className="w-full bg-[#11151D] border border-[#232938] hover:border-[#8EA6FF] text-[#F3F5F7] py-3 rounded-xl font-mono text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  className="w-full bg-[#11151D] border border-[#232938] hover:border-[#8EA6FF] text-[#F3F5F7] py-3.5 rounded-xl font-mono text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer min-h-[44px]"
                 >
                   <span className="material-symbols-outlined text-[18px]">download</span>
                   <span>Export JSON Backup</span>
                 </button>
 
-                <label className="w-full bg-[#11151D] border border-[#232938] hover:border-[#8EA6FF] text-[#F3F5F7] py-3 rounded-xl font-mono text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer">
+                <label className="w-full bg-[#11151D] border border-[#232938] hover:border-[#8EA6FF] text-[#F3F5F7] py-3.5 rounded-xl font-mono text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer min-h-[44px]">
                   <span className="material-symbols-outlined text-[18px]">upload</span>
                   <span>Import JSON Backup</span>
                   <input type="file" accept=".json" onChange={handleImportBackup} className="hidden" />
@@ -613,26 +770,33 @@ export default function OPlanApp() {
 
         {/* --- MODAL 3: ADD / EDIT TASK MODAL --- */}
         {isModalOpen && (
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setIsModalOpen(false)}>
+          <div 
+            className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" 
+            onClick={() => setIsModalOpen(false)}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="task-modal-title"
+          >
             <div className="w-full max-w-[540px] bg-[#161B25] border-t sm:border border-[#232938] rounded-t-2xl sm:rounded-2xl p-6 shadow-2xl animate-slide-up" onClick={(e) => e.stopPropagation()}>
               <div className="w-12 h-1 bg-[#444651] rounded-full mx-auto mb-6 sm:hidden" />
               
               <form onSubmit={handleSaveTask} className="flex flex-col gap-5">
                 <div className="flex justify-between items-center border-b border-[#232938] pb-3">
-                  <span className="text-xs font-mono font-bold text-[#8EA6FF] uppercase tracking-wider">
+                  <span id="task-modal-title" className="text-xs font-mono font-bold text-[#8EA6FF] uppercase tracking-wider">
                     {editingTask ? 'Edit Task' : 'New Task'}
                   </span>
-                  <button type="button" onClick={() => setIsModalOpen(false)} className="text-[#6E7686] hover:text-white cursor-pointer p-1">
+                  <button type="button" onClick={() => setIsModalOpen(false)} className="text-[#6E7686] hover:text-white cursor-pointer p-1" aria-label="Close Modal">
                     <span className="material-symbols-outlined text-[20px]">close</span>
                   </button>
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-[10px] font-mono text-[#A0A8B8] uppercase">Task Title</label>
+                  <label htmlFor="task-title-input" className="text-[10px] font-mono text-[#A0A8B8] uppercase">Task Title</label>
                   <input
+                    id="task-title-input"
+                    ref={titleInputRef}
                     type="text"
                     required
-                    autoFocus
                     placeholder="Contoh: Makan, Bikin Proposal..."
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
@@ -642,8 +806,9 @@ export default function OPlanApp() {
 
                 <div className="flex flex-col sm:flex-row gap-3">
                   <div className="flex-1 flex flex-col gap-1.5">
-                    <label className="text-[10px] font-mono text-[#A0A8B8] uppercase">Deadline Date</label>
+                    <label htmlFor="task-date-input" className="text-[10px] font-mono text-[#A0A8B8] uppercase">Deadline Date</label>
                     <input
+                      id="task-date-input"
                       type="date"
                       required
                       value={deadlineDate}
@@ -654,8 +819,9 @@ export default function OPlanApp() {
                   </div>
 
                   <div className="flex-1 flex flex-col gap-1.5">
-                    <label className="text-[10px] font-mono text-[#A0A8B8] uppercase">Deadline Time</label>
+                    <label htmlFor="task-time-input" className="text-[10px] font-mono text-[#A0A8B8] uppercase">Deadline Time</label>
                     <input
+                      id="task-time-input"
                       type="time"
                       required
                       value={deadlineTime}
@@ -671,7 +837,7 @@ export default function OPlanApp() {
                     <button
                       type="button"
                       onClick={handleDeleteEditingTask}
-                      className="text-xs font-mono text-[#FFB4AB] hover:underline cursor-pointer flex items-center gap-1"
+                      className="text-xs font-mono text-[#FFB4AB] hover:underline cursor-pointer flex items-center gap-1 min-h-[44px] px-2"
                     >
                       <span className="material-symbols-outlined text-[16px]">delete</span>
                       <span>Delete Task</span>
@@ -679,10 +845,10 @@ export default function OPlanApp() {
                   ) : <div />}
 
                   <div className="flex gap-3 ml-auto">
-                    <button type="button" onClick={() => setIsModalOpen(false)} className="text-xs font-mono text-[#6E7686] hover:text-white cursor-pointer px-3 py-2">
-                      Cancel
+                    <button type="button" onClick={() => setIsModalOpen(false)} className="text-xs font-mono text-[#6E7686] hover:text-white cursor-pointer px-3 py-2 min-h-[44px] flex items-center">
+                      Cancel (ESC)
                     </button>
-                    <button type="submit" className="bg-[#8EA6FF] hover:bg-[#B6C4FF] text-[#00164F] font-semibold text-xs px-6 py-2.5 rounded-full active:scale-95 transition-all cursor-pointer">
+                    <button type="submit" className="bg-[#8EA6FF] hover:bg-[#B6C4FF] text-[#00164F] font-semibold text-xs px-6 py-2.5 rounded-full active:scale-95 transition-all cursor-pointer min-h-[44px] flex items-center">
                       {editingTask ? 'Update Task' : 'Save Task'}
                     </button>
                   </div>
@@ -697,7 +863,16 @@ export default function OPlanApp() {
   );
 }
 
-function TaskRow({ task, onEdit, showFullDate = false }: { task: LocalTask; onEdit: (task: LocalTask) => void; showFullDate?: boolean }) {
+// Sub-komponent TaskRow
+const TaskRow = memo(function TaskRow({ 
+  task, 
+  onEdit, 
+  showFullDate = false 
+}: { 
+  task: LocalTask; 
+  onEdit: (task: LocalTask) => void; 
+  showFullDate?: boolean;
+}) {
   const handleToggle = (e: React.MouseEvent) => {
     e.stopPropagation();
     toggleLocalTaskCompletion(task.id, !task.isCompleted);
@@ -717,19 +892,21 @@ function TaskRow({ task, onEdit, showFullDate = false }: { task: LocalTask; onEd
 
   return (
     <div 
-      className={`flex items-center justify-between p-4 border-b border-[#232938] last:border-b-0 transition-all select-none ${
-        task.isCompleted ? 'bg-[#11151D]/30 opacity-60' : 'hover:bg-[#161B25]/50'
+      className={`flex items-center justify-between p-3.5 sm:p-4 border-b border-[#232938] last:border-b-0 transition-all select-none min-h-[52px] ${
+        task.isCompleted 
+          ? 'bg-[#11151D]/30 opacity-60' 
+          : 'hover:bg-[#161B25]/50'
       }`}
     >
-      <div className="flex items-center gap-3.5 min-w-0 pr-3 flex-1 cursor-pointer" onClick={handleToggle}>
+      <div className="flex items-center gap-3 min-w-0 pr-3 flex-1 cursor-pointer py-1 -my-1" onClick={handleToggle}>
         <div 
-          className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors shrink-0 ${
+          className={`w-6 h-6 rounded-full border-2 flex items-center justify-center transition-colors shrink-0 ${
             task.isCompleted 
               ? 'bg-[#7FD8A6] border-[#7FD8A6] text-[#002111]' 
               : 'border-[#444651] hover:border-[#8EA6FF] text-transparent'
           }`}
         >
-          <span className="material-symbols-outlined text-[14px] font-bold">check</span>
+          <span className="material-symbols-outlined text-[15px] font-bold">check</span>
         </div>
 
         <span className={`text-sm font-medium truncate transition-all ${
@@ -747,12 +924,12 @@ function TaskRow({ task, onEdit, showFullDate = false }: { task: LocalTask; onEd
             e.stopPropagation();
             onEdit(task);
           }}
-          className="text-[#6E7686] hover:text-[#8EA6FF] p-1.5 rounded-md hover:bg-[#232938] transition-colors cursor-pointer"
+          className="text-[#6E7686] hover:text-[#8EA6FF] p-2.5 -mr-1 rounded-lg hover:bg-[#232938] transition-colors cursor-pointer min-w-[44px] min-h-[44px] flex items-center justify-center"
           aria-label="Edit task"
         >
-          <span className="material-symbols-outlined text-[16px]">edit</span>
+          <span className="material-symbols-outlined text-[18px]">edit</span>
         </button>
       </div>
     </div>
   );
-}
+});

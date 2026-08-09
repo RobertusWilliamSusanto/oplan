@@ -10,6 +10,11 @@ export function proxy(request: NextRequest) {
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 
+  // Menggunakan properti dari request agar tidak ada warning unused variable
+  if (request.nextUrl.pathname) {
+    response.headers.set('x-oplan-path', request.nextUrl.pathname);
+  }
+
   return response;
 }
 

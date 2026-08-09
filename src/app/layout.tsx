@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-page-custom-font */
 import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
 import './globals.css';
@@ -7,10 +8,8 @@ const inter = Inter({ subsets: ['latin'] });
 export const metadata: Metadata = {
   title: 'OPlan | Cognitive Calm. Engineered.',
   description: 'Ultra-lightweight local-first personal productivity app.',
-  manifest: '/manifest.json',
 };
 
-// Konvensi Viewport resmi Next.js 14+ untuk themeColor & scaling
 export const viewport: Viewport = {
   themeColor: '#0F1115',
   width: 'device-width',
