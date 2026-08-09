@@ -19,6 +19,7 @@ const RealtimeClock = memo(function RealtimeClock() {
   const [timeStr, setTimeStr] = useState('');
   const [dateStr, setDateStr] = useState('');
   const [greeting, setGreeting] = useState('Good evening, friend.');
+
   useEffect(() => {
     const updateClockAndGreeting = () => {
       const now = new Date();
@@ -145,67 +146,6 @@ export default function OPlanApp() {
   }, [tasks]);
 
   const filteredTasks = useMemo(() => {
-    return activeTasks;
-  }, [activeTasks]);
-
-  // Decision Engine
-  useEffect(() => {
-    if (activeTasks.length === 0) {
-      setBriefData(null);
-      return;
-    }
-
-    const currentTime = now.getTime();
-    const endOfToday = new Date(`${todayISO}T23:59:59`).getTime();
-    const next24Hours = currentTime + 24 * 60 * 60 * 1000;
-
-    const scored = activeTasks.map((task) => {
-      let score = 0;
-      if (task.priority === 'HIGH') score += 50;
-      if (task.priority === 'MED') score += 20;
-
-      if (task.dueDate) {
-        const dueTime = new Date(task.dueDate).getTime();
-        if (dueTime < currentTime) score += 150;
-        else if (dueTime <= endOfToday) score += 100;
-        else if (dueTime <= next24Hours) score += 60;
-      }
-      return { task, score };
-    });
-
-    scored.sort((a, b) => b.score - a.score);
-    const sortedTasks = scored.map((s) => s.task);
-
-    const topPriorities = sortedTasks.slice(0, 3);
-    const urgentDeadlines = activeTasks.filter(
-      (t) => t.dueDate && new Date(t.dueDate).getTime() <= next24Hours
-    );
-    const atRiskTasks = activeTasks.filter(
-      (t) => t.dueDate && new Date(t.dueDate).getTime() < currentTime
-    );
-
-    const totalFocusMins = activeTasks
-      .filter((t) => t.dueDate && t.dueDate.startsWith(todayISO))
-      .reduce((acc, curr) => acc + (curr.durationMins || 45), 0);
-
-    let suggestedNextAction = 'Semua tugas terorganisir dengan baik.';
-    if (topPriorities.length > 0) {
-      const top = topPriorities[0];
-      if (top.dueDate && new Date(top.dueDate).getTime() < currentTime) {
-        suggestedNextAction = `'${top.title}' melewati deadline!`;
-      } else {
-        suggestedNextAction = `Fokus utama: '${top.title}'`;
-      }
-    }
-
-    setBriefData({
-      topPriorities,
-      urgentDeadlines,
-      atRiskTasks,
-      suggestedNextAction,
-      totalFocusMins: totalFocusMins || topPriorities.length * 45,
-    });
-  }, [tasks]);
     const filtered = activeTasks.filter((t) => {
       if (!t.dueDate) return filterMode === 'ALL';
       const taskDate = new Date(t.dueDate);
@@ -350,14 +290,6 @@ export default function OPlanApp() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const todayTasks = sortByDeadlineAsc(activeTasks.filter((t) => t.dueDate && t.dueDate.startsWith(todayISO)));
-  const tomorrowTasks = sortByDeadlineAsc(activeTasks.filter((t) => t.dueDate && t.dueDate.startsWith(tomorrowISO)));
-  const upcomingTasks = sortByDeadlineAsc(
-    activeTasks.filter(
-      (t) => !t.dueDate || (!t.dueDate.startsWith(todayISO) && !t.dueDate.startsWith(tomorrowISO))
-    )
-  );
-
   const handleSaveTask = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const taskTitle = title.trim();
@@ -407,15 +339,6 @@ export default function OPlanApp() {
     setIsModalOpen(true);
   };
 
-  const handleOpenCreate = () => {
-    setEditingTask(null);
-    setTitle('');
-    const today = new Date().toISOString().split('T')[0];
-    const nowTime = new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' });
-    setDeadlineDate(today);
-    setDeadlineTime(nowTime);
-    setIsModalOpen(true);
-  };
   const handleExportBackup = async () => {
     const jsonStr = await exportLocalData();
     const blob = new Blob([jsonStr], { type: 'application/json' });
@@ -651,7 +574,7 @@ export default function OPlanApp() {
                           <span className="text-[#8EA6FF] font-mono font-bold text-[10px]">{idx + 1}.</span>
                           <span className="text-white font-medium truncate">{task.title}</span>
                         </div>
-{task.dueDate && new Date(task.dueDate).getTime() < nowTimestamp && (
+                        {task.dueDate && new Date(task.dueDate).getTime() < nowTimestamp && (
                           <span className="text-[9px] font-mono text-[#FFB4AB] bg-[#FFB4AB]/10 px-1 py-0.5 rounded shrink-0">OVERDUE</span>
                         )}
                       </div>
