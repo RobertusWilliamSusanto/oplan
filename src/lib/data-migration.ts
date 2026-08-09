@@ -7,11 +7,10 @@ export interface BackupPayload {
 }
 
 /**
- * Ekspor seluruh data dari IndexedDB ke file JSON terenkripsi/terstruktur
+ * Ekspor seluruh data dari IndexedDB ke file JSON terstruktur
  */
 export async function exportLocalData(): Promise<string> {
   const tasks = await db.tasks.toArray();
-  const studyPlans = await db.studyPlans.toArray();
 
   const payload: BackupPayload = {
     version: 1,
