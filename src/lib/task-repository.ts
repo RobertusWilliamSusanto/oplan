@@ -1,32 +1,21 @@
-import { db, type LocalTask } from './db';
+import { DexieTaskRepository, defaultTaskRepository } from './repositories/dexie-task-repository';
+import type { LocalTask } from './db';
+import type { CreateTaskDTO } from './repositories/types';
+
+export { DexieTaskRepository, defaultTaskRepository };
 
 export async function getLocalTasks(): Promise<LocalTask[]> {
-  return await db.tasks.orderBy('createdAt').reverse().toArray();
+  return await defaultTaskRepository.getAllTasks();
 }
 
-export async function addLocalTask(taskData: Omit<LocalTask, 'id' | 'createdAt' | 'updatedAt' | 'synced'>): Promise<string> {
-  const id = crypto.randomUUID();
-  const now = new Date().toISOString();
-  
-  const newTask: LocalTask = {
-    ...taskData,
-    id,
-    createdAt: now,
-    updatedAt: now,
-    synced: false,
-  };
-
-  await db.tasks.add(newTask);
-  return id;
+export async function addLocalTask(taskData: CreateTaskDTO): Promise<string> {
+  return await defaultTaskRepository.addTask(taskData);
 }
 
 export async function toggleLocalTaskCompletion(id: string, isCompleted: boolean): Promise<void> {
-  await db.tasks.update(id, {
-    isCompleted,
-    updatedAt: new Date().toISOString(),
-  });
+  await defaultTaskRepository.toggleTaskCompletion(id, isCompleted);
 }
 
 export async function deleteLocalTask(id: string): Promise<void> {
-  await db.tasks.delete(id);
+  await defaultTaskRepository.deleteTask(id);
 }

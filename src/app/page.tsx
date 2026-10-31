@@ -1,10 +1,9 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, memo, useRef } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
-import { db, type LocalTask } from '@/lib/db';
-import { addLocalTask, toggleLocalTaskCompletion, deleteLocalTask } from '@/lib/task-repository';
-import { exportLocalData, importLocalData } from '@/lib/data-migration';
+import type { LocalTask } from '@/lib/db';
+import { defaultTaskRepository } from '@/lib/repositories/dexie-task-repository';
+import { useTasks } from '@/hooks/useTasks';
 
 interface TodayBriefData {
   topPriorities: LocalTask[];
@@ -80,6 +79,8 @@ const RealtimeClock = memo(function RealtimeClock() {
 });
 
 export default function OPlanApp() {
+  const taskRepo = defaultTaskRepository;
+
   // Modals State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -98,11 +99,12 @@ export default function OPlanApp() {
   // Ref untuk Focus Auto-Select Modal Input (P2/P3 Requirement)
   const titleInputRef = useRef<HTMLInputElement>(null);
 
-  // Dexie IndexedDB Live Query
-  const rawTasks = useLiveQuery(() => db.tasks.toArray());
-  
-  // Safe Empty Array Fallback Memoized
-  const tasks = useMemo(() => rawTasks || [], [rawTasks]);
+  // Repository-backed Live Tasks
+  const tasks = useTasks(taskRepo);
+
+  const handleToggleTask = (task: LocalTask) => {
+    taskRepo.toggleTaskCompletion(task.id, !task.isCompleted);
+  };
 
   // Helper Sorting: Deadline terdekat di posisi paling atas
   const sortByDeadlineAsc = (list: LocalTask[]) => {
@@ -298,14 +300,14 @@ export default function OPlanApp() {
     const isoString = new Date(`${deadlineDate || todayISO}T${deadlineTime || '23:59'}:00`).toISOString();
 
     if (editingTask) {
-      await db.tasks.update(editingTask.id, {
+      await taskRepo.updateTask(editingTask.id, {
         title: taskTitle,
         dueDate: isoString,
         reminderTime: isoString,
       });
       setEditingTask(null);
     } else {
-      await addLocalTask({
+      await taskRepo.addTask({
         title: taskTitle,
         category: 'General',
         priority: 'MED',
@@ -322,7 +324,7 @@ export default function OPlanApp() {
 
   const handleDeleteEditingTask = async () => {
     if (editingTask) {
-      await deleteLocalTask(editingTask.id);
+      await taskRepo.deleteTask(editingTask.id);
       setEditingTask(null);
       setIsModalOpen(false);
     }
@@ -340,7 +342,7 @@ export default function OPlanApp() {
   };
 
   const handleExportBackup = async () => {
-    const jsonStr = await exportLocalData();
+    const jsonStr = await taskRepo.exportBackup();
     const blob = new Blob([jsonStr], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -355,7 +357,7 @@ export default function OPlanApp() {
     if (!file) return;
 
     const text = await file.text();
-    const res = await importLocalData(text);
+    const res = await taskRepo.importBackup(text);
     if (res.success) {
       alert(`Berhasil mengimpor ${res.count} tasks ke IndexedDB!`);
       setIsSettingsOpen(false);
@@ -432,7 +434,7 @@ export default function OPlanApp() {
                     <div className="p-4 text-xs text-[#6E7686] italic text-center">No tasks found for this filter range.</div>
                   ) : (
                     filteredTasks.map((task) => (
-                      <TaskRow key={task.id} task={task} onEdit={handleOpenEdit} showFullDate />
+                      <TaskRow key={task.id} task={task} onEdit={handleOpenEdit} onToggle={handleToggleTask} showFullDate />
                     ))
                   )}
                 </div>
@@ -454,7 +456,7 @@ export default function OPlanApp() {
                       <div className="p-4 text-xs text-[#6E7686] italic text-center">No tasks scheduled for today.</div>
                     ) : (
                       todayTasks.map((task) => (
-                        <TaskRow key={task.id} task={task} onEdit={handleOpenEdit} />
+                        <TaskRow key={task.id} task={task} onEdit={handleOpenEdit} onToggle={handleToggleTask} />
                       ))
                     )}
                   </div>
@@ -472,7 +474,7 @@ export default function OPlanApp() {
 
                     <div className="bg-[#11151D] rounded-2xl border border-[#232938] overflow-hidden">
                       {tomorrowTasks.map((task) => (
-                        <TaskRow key={task.id} task={task} onEdit={handleOpenEdit} />
+                        <TaskRow key={task.id} task={task} onEdit={handleOpenEdit} onToggle={handleToggleTask} />
                       ))}
                     </div>
                   </section>
@@ -490,7 +492,7 @@ export default function OPlanApp() {
 
                     <div className="bg-[#11151D] rounded-2xl border border-[#232938] overflow-hidden">
                       {upcomingTasks.map((task) => (
-                        <TaskRow key={task.id} task={task} onEdit={handleOpenEdit} showFullDate />
+                        <TaskRow key={task.id} task={task} onEdit={handleOpenEdit} onToggle={handleToggleTask} showFullDate />
                       ))}
                     </div>
                   </section>
@@ -514,7 +516,7 @@ export default function OPlanApp() {
                 {showCompleted && (
                   <div className="bg-[#11151D]/60 rounded-2xl border border-[#232938]/60 overflow-hidden">
                     {completedTasks.map((task) => (
-                      <TaskRow key={task.id} task={task} onEdit={handleOpenEdit} showFullDate />
+                      <TaskRow key={task.id} task={task} onEdit={handleOpenEdit} onToggle={handleToggleTask} showFullDate />
                     ))}
                   </div>
                 )}
@@ -790,15 +792,21 @@ export default function OPlanApp() {
 const TaskRow = memo(function TaskRow({ 
   task, 
   onEdit, 
+  onToggle,
   showFullDate = false 
 }: { 
   task: LocalTask; 
   onEdit: (task: LocalTask) => void; 
+  onToggle?: (task: LocalTask) => void;
   showFullDate?: boolean;
 }) {
   const handleToggle = (e: React.MouseEvent) => {
     e.stopPropagation();
-    toggleLocalTaskCompletion(task.id, !task.isCompleted);
+    if (onToggle) {
+      onToggle(task);
+    } else {
+      defaultTaskRepository.toggleTaskCompletion(task.id, !task.isCompleted);
+    }
   };
 
   const getFormattedDeadline = () => {
