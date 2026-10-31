@@ -3,8 +3,8 @@ import type { ITaskRepository } from './repositories/types';
 
 export type AppMode = 'demo' | 'real';
 
-export const REAL_DATABASE_NAME = 'OPlanDatabase';
-export const DEMO_DATABASE_NAME = 'oplan_demo';
+const REAL_DATABASE_NAME = 'OPlanDatabase';
+const DEMO_DATABASE_NAME = 'oplan_demo';
 
 /**
  * Satu-satunya penentu mode aplikasi.
