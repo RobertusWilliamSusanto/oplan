@@ -14,6 +14,9 @@ export class DexieTaskRepository implements ITaskRepository {
   }
 
   async getAllTasks(): Promise<LocalTask[]> {
+    if (typeof window === 'undefined') {
+      return [];
+    }
     return await this.getDb().tasks.toArray();
   }
 
@@ -59,5 +62,3 @@ export class DexieTaskRepository implements ITaskRepository {
     return await importLocalData(jsonString, this.getDb());
   }
 }
-
-export const defaultTaskRepository = new DexieTaskRepository('OPlanDatabase');

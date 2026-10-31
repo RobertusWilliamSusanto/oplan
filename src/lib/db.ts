@@ -60,12 +60,3 @@ export function getDatabase(dbName = 'OPlanDatabase'): OPlanDatabase {
   }
   return instance;
 }
-
-/**
- * Lazy proxy untuk backward compatibility agar tidak memicu instantiasi saat modul di-import.
- */
-export const db = new Proxy({} as OPlanDatabase, {
-  get(_target, prop, receiver) {
-    return Reflect.get(getDatabase('OPlanDatabase'), prop, receiver);
-  },
-});

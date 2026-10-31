@@ -2,7 +2,9 @@
 
 import React, { useState, useEffect, useMemo, memo, useRef } from 'react';
 import type { LocalTask } from '@/lib/db';
-import { defaultTaskRepository } from '@/lib/repositories/dexie-task-repository';
+import { getTaskRepository, isDemoMode } from '@/lib/app-mode';
+import { DexieTaskRepository } from '@/lib/repositories/dexie-task-repository';
+import { ensureDemoSeeded, resetDemoData, SEED_FLAG_KEY } from '@/lib/demo-seed';
 import { useTasks } from '@/hooks/useTasks';
 
 interface TodayBriefData {
@@ -79,7 +81,35 @@ const RealtimeClock = memo(function RealtimeClock() {
 });
 
 export default function OPlanApp() {
-  const taskRepo = defaultTaskRepository;
+  const isDemo = isDemoMode();
+  const taskRepo = useMemo(() => getTaskRepository(), []);
+  const [isSeeding, setIsSeeding] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return isDemoMode() && !localStorage.getItem(SEED_FLAG_KEY);
+  });
+
+  // Seeding otomatis hanya di mode demo saat database kosong
+  useEffect(() => {
+    if (isSeeding) {
+      let isMounted = true;
+      ensureDemoSeeded(taskRepo as DexieTaskRepository).finally(() => {
+        if (isMounted) {
+          setIsSeeding(false);
+        }
+      });
+      return () => {
+        isMounted = false;
+      };
+    }
+  }, [isSeeding, taskRepo]);
+
+  const handleResetDemo = async () => {
+    if (window.confirm('Reset seluruh data demo ke kondisi awal?')) {
+      setIsSeeding(true);
+      await resetDemoData(taskRepo as DexieTaskRepository);
+      setIsSeeding(false);
+    }
+  };
 
   // Modals State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -346,8 +376,9 @@ export default function OPlanApp() {
     const blob = new Blob([jsonStr], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
+    const prefix = isDemo ? 'oplan-demo-backup' : 'oplan-backup';
     a.href = url;
-    a.download = `oplan-backup-${new Date().toISOString().split('T')[0]}.json`;
+    a.download = `${prefix}-${new Date().toISOString().split('T')[0]}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -403,6 +434,23 @@ export default function OPlanApp() {
           <RealtimeClock />
         </header>
 
+        {/* Demo Mode Notice Badge */}
+        {isDemo && (
+          <div className="flex items-center justify-between px-3.5 py-2.5 mb-6 rounded-xl bg-[#161B25] border border-[#232938] text-[11px] font-mono">
+            <div className="flex items-center gap-2 text-[#A0A8B8]">
+              <span className="w-2 h-2 rounded-full bg-[#7FD8A6]" />
+              <span>Mode Demo — data hanya tersimpan di browser kamu</span>
+            </div>
+            <button 
+              type="button" 
+              onClick={handleResetDemo}
+              className="text-[#8EA6FF] hover:underline cursor-pointer font-medium"
+            >
+              Reset demo
+            </button>
+          </div>
+        )}
+
         {/* Responsive Grid Layout */}
         <div className="flex-1 grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
           
@@ -430,7 +478,9 @@ export default function OPlanApp() {
                 </div>
 
                 <div className="bg-[#11151D] rounded-2xl border border-[#232938] overflow-hidden">
-                  {filteredTasks.length === 0 ? (
+                  {isSeeding ? (
+                    <div className="p-6 text-xs text-[#8EA6FF] font-mono text-center">Menyiapkan data demo...</div>
+                  ) : filteredTasks.length === 0 ? (
                     <div className="p-4 text-xs text-[#6E7686] italic text-center">No tasks found for this filter range.</div>
                   ) : (
                     filteredTasks.map((task) => (
@@ -452,7 +502,9 @@ export default function OPlanApp() {
                   </div>
 
                   <div className="bg-[#11151D] rounded-2xl border border-[#232938] overflow-hidden">
-                    {todayTasks.length === 0 ? (
+                    {isSeeding ? (
+                      <div className="p-6 text-xs text-[#8EA6FF] font-mono text-center">Menyiapkan data demo...</div>
+                    ) : todayTasks.length === 0 ? (
                       <div className="p-4 text-xs text-[#6E7686] italic text-center">No tasks scheduled for today.</div>
                     ) : (
                       todayTasks.map((task) => (
@@ -805,7 +857,7 @@ const TaskRow = memo(function TaskRow({
     if (onToggle) {
       onToggle(task);
     } else {
-      defaultTaskRepository.toggleTaskCompletion(task.id, !task.isCompleted);
+      getTaskRepository().toggleTaskCompletion(task.id, !task.isCompleted);
     }
   };
 

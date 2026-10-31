@@ -1,4 +1,4 @@
-import { db, type LocalTask } from './db';
+import { getDatabase, type LocalTask } from './db';
 
 export interface TodayBriefData {
   topPriorities: LocalTask[];
@@ -9,7 +9,7 @@ export interface TodayBriefData {
 }
 
 export async function generateTodayBrief(): Promise<TodayBriefData> {
-  const allTasks = await db.tasks.toArray();
+  const allTasks = await getDatabase().tasks.toArray();
   const activeTasks = allTasks.filter((t) => !t.isCompleted);
 
   const now = new Date();
