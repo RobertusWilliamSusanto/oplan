@@ -1,4 +1,4 @@
-import { getDatabase, type LocalTask, type OPlanDatabase } from './db';
+import type { LocalTask, OPlanDatabase } from './db';
 
 export interface BackupPayload {
   version: number;
@@ -7,11 +7,11 @@ export interface BackupPayload {
 }
 
 /**
- * Ekspor seluruh data dari IndexedDB ke file JSON terstruktur
+ * Ekspor seluruh data dari IndexedDB ke file JSON terstruktur.
+ * Parameter targetDb WAJIB diberikan eksplisit tanpa default fallback database.
  */
-export async function exportLocalData(targetDb?: OPlanDatabase): Promise<string> {
-  const database = targetDb ?? getDatabase('OPlanDatabase');
-  const tasks = await database.tasks.toArray();
+export async function exportLocalData(targetDb: OPlanDatabase): Promise<string> {
+  const tasks = await targetDb.tasks.toArray();
 
   const payload: BackupPayload = {
     version: 1,
@@ -23,11 +23,12 @@ export async function exportLocalData(targetDb?: OPlanDatabase): Promise<string>
 }
 
 /**
- * Impor data dari file JSON ke dalam IndexedDB
+ * Impor data dari file JSON ke dalam IndexedDB.
+ * Parameter targetDb WAJIB diberikan eksplisit tanpa default fallback database.
  */
 export async function importLocalData(
   jsonString: string,
-  targetDb?: OPlanDatabase
+  targetDb: OPlanDatabase
 ): Promise<{ success: boolean; count: number }> {
   try {
     const data: BackupPayload = JSON.parse(jsonString);
@@ -36,11 +37,9 @@ export async function importLocalData(
       throw new Error('Invalid backup format');
     }
 
-    const database = targetDb ?? getDatabase('OPlanDatabase');
-
-    await database.transaction('rw', database.tasks, async () => {
+    await targetDb.transaction('rw', targetDb.tasks, async () => {
       for (const task of data.tasks) {
-        await database.tasks.put(task);
+        await targetDb.tasks.put(task);
       }
     });
 

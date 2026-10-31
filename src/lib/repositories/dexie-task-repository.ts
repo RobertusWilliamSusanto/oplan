@@ -5,7 +5,7 @@ import type { ITaskRepository, CreateTaskDTO } from './types';
 export class DexieTaskRepository implements ITaskRepository {
   readonly dbName: string;
 
-  constructor(dbName = 'OPlanDatabase') {
+  constructor(dbName: string) {
     this.dbName = dbName;
   }
 
