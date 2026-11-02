@@ -31,7 +31,7 @@ export default function RootLayout({
           href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
         />
       </head>
-      <body className={`${inter.className} bg-[#0F1115] text-[#e2e2e8] antialiased`}>
+      <body className={`${inter.className} bg-[#0F1115] text-[#e2e2e8] antialiased`} suppressHydrationWarning>
         {children}
         {!isDemoMode() && (
           <script

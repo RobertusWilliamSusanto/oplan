@@ -70,11 +70,11 @@ const RealtimeClock = memo(function RealtimeClock() {
 
   return (
     <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1">
-      <h2 className="text-xl sm:text-2xl font-semibold text-white tracking-tight">{greeting}</h2>
+      <h2 className="text-xl sm:text-2xl font-semibold text-white tracking-tight" suppressHydrationWarning>{greeting}</h2>
       <div className="flex items-center gap-2 text-xs font-mono text-[#A0A8B8]">
-        <span>{dateStr}</span>
+        <span suppressHydrationWarning>{dateStr}</span>
         <span>•</span>
-        <span className="text-[#8EA6FF]">{timeStr}</span>
+        <span className="text-[#8EA6FF]" suppressHydrationWarning>{timeStr}</span>
       </div>
     </div>
   );
@@ -83,31 +83,43 @@ const RealtimeClock = memo(function RealtimeClock() {
 export default function OPlanApp() {
   const isDemo = isDemoMode();
   const taskRepo = useMemo(() => getTaskRepository(), []);
-  const [isSeeding, setIsSeeding] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    return isDemoMode() && !localStorage.getItem(SEED_FLAG_KEY);
-  });
+  // State kesiapan awal identik (false) pada server dan render pertama client
+  const [isReady, setIsReady] = useState(false);
+  const loadingText = isDemo ? 'Menyiapkan data demo...' : 'Memuat tugas...';
 
   // Seeding otomatis hanya di mode demo saat database kosong
   useEffect(() => {
-    if (isSeeding) {
-      let isMounted = true;
-      ensureDemoSeeded(taskRepo as DexieTaskRepository).finally(() => {
-        if (isMounted) {
-          setIsSeeding(false);
-        }
-      });
-      return () => {
-        isMounted = false;
-      };
+    let isMounted = true;
+
+    if (isDemo) {
+      const seeded = localStorage.getItem(SEED_FLAG_KEY);
+      if (!seeded) {
+        ensureDemoSeeded(taskRepo as DexieTaskRepository).finally(() => {
+          if (isMounted) setIsReady(true);
+        });
+        return () => {
+          isMounted = false;
+        };
+      }
     }
-  }, [isSeeding, taskRepo]);
+
+    // Schedule state update after mount to avoid synchronous cascading renders
+    queueMicrotask(() => {
+      if (isMounted) {
+        setIsReady(true);
+      }
+    });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isDemo, taskRepo]);
 
   const handleResetDemo = async () => {
     if (window.confirm('Reset seluruh data demo ke kondisi awal?')) {
-      setIsSeeding(true);
+      setIsReady(false);
       await resetDemoData(taskRepo as DexieTaskRepository);
-      setIsSeeding(false);
+      setIsReady(true);
     }
   };
 
@@ -485,8 +497,8 @@ export default function OPlanApp() {
                 </div>
 
                 <div className="bg-[#11151D] rounded-2xl border border-[#232938] overflow-hidden">
-                  {isSeeding ? (
-                    <div className="p-6 text-xs text-[#8EA6FF] font-mono text-center">Menyiapkan data demo...</div>
+                  {!isReady ? (
+                    <div className="p-6 text-xs text-[#8EA6FF] font-mono text-center">{loadingText}</div>
                   ) : filteredTasks.length === 0 ? (
                     <div className="p-4 text-xs text-[#6E7686] italic text-center">No tasks found for this filter range.</div>
                   ) : (
@@ -509,8 +521,8 @@ export default function OPlanApp() {
                   </div>
 
                   <div className="bg-[#11151D] rounded-2xl border border-[#232938] overflow-hidden">
-                    {isSeeding ? (
-                      <div className="p-6 text-xs text-[#8EA6FF] font-mono text-center">Menyiapkan data demo...</div>
+                    {!isReady ? (
+                      <div className="p-6 text-xs text-[#8EA6FF] font-mono text-center">{loadingText}</div>
                     ) : todayTasks.length === 0 ? (
                       <div className="p-4 text-xs text-[#6E7686] italic text-center">No tasks scheduled for today.</div>
                     ) : (
@@ -907,7 +919,7 @@ const TaskRow = memo(function TaskRow({
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
-        <span className="text-xs font-mono text-[#A0A8B8] mr-1">{getFormattedDeadline()}</span>
+        <span className="text-xs font-mono text-[#A0A8B8] mr-1" suppressHydrationWarning>{getFormattedDeadline()}</span>
         
         <button
           onClick={(e) => {
