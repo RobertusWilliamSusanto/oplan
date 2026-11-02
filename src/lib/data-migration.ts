@@ -1,4 +1,5 @@
 import type { LocalTask, OPlanDatabase } from './db';
+import { validateBackupString } from '@/validations/backup';
 
 export interface BackupPayload {
   version: number;
@@ -24,28 +25,37 @@ export async function exportLocalData(targetDb: OPlanDatabase): Promise<string> 
 
 /**
  * Impor data dari file JSON ke dalam IndexedDB.
+ * Semantik: MERGE (upsert via targetDb.tasks.put).
+ * Validasi ketat dilakukan sebelum membuka transaksi Dexie.
+ * Seluruh mutasi dieksekusi secara atomik dalam satu transaksi Dexie (all-or-nothing).
  * Parameter targetDb WAJIB diberikan eksplisit tanpa default fallback database.
  */
 export async function importLocalData(
   jsonString: string,
   targetDb: OPlanDatabase
-): Promise<{ success: boolean; count: number }> {
+): Promise<{ success: boolean; count: number; error?: string }> {
   try {
-    const data: BackupPayload = JSON.parse(jsonString);
-
-    if (!data.tasks || !Array.isArray(data.tasks)) {
-      throw new Error('Invalid backup format');
+    const validation = validateBackupString(jsonString);
+    if (!validation.success) {
+      return { success: false, count: 0, error: validation.error };
     }
 
+    const { tasks } = validation.data;
+
+    // Transaksi atomik Dexie (all-or-nothing)
     await targetDb.transaction('rw', targetDb.tasks, async () => {
-      for (const task of data.tasks) {
+      for (const task of tasks) {
         await targetDb.tasks.put(task);
       }
     });
 
-    return { success: true, count: data.tasks.length };
+    return { success: true, count: tasks.length };
   } catch (err) {
     console.error('Failed to import local data:', err);
-    return { success: false, count: 0 };
+    return {
+      success: false,
+      count: 0,
+      error: 'Terjadi kegagalan saat menulis data cadangan ke penyimpanan lokal',
+    };
   }
 }

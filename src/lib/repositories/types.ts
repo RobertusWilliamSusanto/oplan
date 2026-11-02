@@ -9,5 +9,5 @@ export interface ITaskRepository {
   toggleTaskCompletion(id: string, isCompleted: boolean): Promise<void>;
   deleteTask(id: string): Promise<void>;
   exportBackup(): Promise<string>;
-  importBackup(jsonString: string): Promise<{ success: boolean; count: number }>;
+  importBackup(jsonString: string): Promise<{ success: boolean; count: number; error?: string }>;
 }

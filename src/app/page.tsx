@@ -387,14 +387,21 @@ export default function OPlanApp() {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    if (file.size > 2 * 1024 * 1024) {
+      alert('Ukuran berkas cadangan melebihi batas maksimum 2 MB.');
+      e.target.value = '';
+      return;
+    }
+
     const text = await file.text();
     const res = await taskRepo.importBackup(text);
     if (res.success) {
       alert(`Berhasil mengimpor ${res.count} tasks ke IndexedDB!`);
       setIsSettingsOpen(false);
     } else {
-      alert('Format file backup tidak valid.');
+      alert(res.error || 'Format berkas cadangan tidak valid.');
     }
+    e.target.value = '';
   };
 
   return (
