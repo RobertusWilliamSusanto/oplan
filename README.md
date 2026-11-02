@@ -1,5 +1,12 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Mode Aplikasi
+
+Aplikasi berjalan dalam mode **Demo** secara default untuk pengunjung publik (menggunakan IndexedDB terisolasi `oplan_demo` dengan data contoh lokal).
+Mode **Asli** (mengakses database catatan pribadi `OPlanDatabase` di browser) hanya dibuka bagi pemilik melalui gerbang login `/login`.
+
+> **Peringatan**: Data asli tersimpan di IndexedDB `OPlanDatabase` pada browser per origin (`http://localhost:3000`). Mode demo tidak pernah membaca atau menulis ke database asli.
+
 ## Getting Started
 
 First, run the development server:

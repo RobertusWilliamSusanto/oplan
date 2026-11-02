@@ -34,10 +34,10 @@ export class OPlanDatabase extends Dexie {
   studyPlans!: Table<LocalStudyPlan>;
   settings!: Table<LocalUserSetting>;
 
-  constructor() {
-    super('OPlanDatabase');
+  constructor(dbName: string) {
+    super(dbName);
     
-    // Schema IndexedDB dengan Indeks Performa Tinggi
+    // Schema IndexedDB dengan Indeks Performa Tinggi (persis dan tidak diubah)
     this.version(1).stores({
       tasks: 'id, category, priority, isCompleted, dueDate, reminderTime, synced, createdAt',
       studyPlans: 'id, subject, targetDate',
@@ -46,4 +46,17 @@ export class OPlanDatabase extends Dexie {
   }
 }
 
-export const db = new OPlanDatabase();
+const instances = new Map<string, OPlanDatabase>();
+
+/**
+ * Pembuatan instans database lazy dan memoized per nama database.
+ * Parameter dbName WAJIB diisi secara eksplisit (tidak ada default) untuk menjamin fail-closed.
+ */
+export function getDatabase(dbName: string): OPlanDatabase {
+  let instance = instances.get(dbName);
+  if (!instance) {
+    instance = new OPlanDatabase(dbName);
+    instances.set(dbName, instance);
+  }
+  return instance;
+}

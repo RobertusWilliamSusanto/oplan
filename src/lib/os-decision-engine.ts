@@ -1,4 +1,4 @@
-import { db, type LocalTask } from './db';
+import type { LocalTask, OPlanDatabase } from './db';
 
 export interface TodayBriefData {
   topPriorities: LocalTask[];
@@ -8,8 +8,8 @@ export interface TodayBriefData {
   totalFocusMins: number;
 }
 
-export async function generateTodayBrief(): Promise<TodayBriefData> {
-  const allTasks = await db.tasks.toArray();
+export async function generateTodayBrief(database: OPlanDatabase): Promise<TodayBriefData> {
+  const allTasks = await database.tasks.toArray();
   const activeTasks = allTasks.filter((t) => !t.isCompleted);
 
   const now = new Date();
