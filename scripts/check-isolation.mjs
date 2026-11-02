@@ -1,15 +1,19 @@
 import fs from 'fs';
 import path from 'path';
 
-const srcDir = path.resolve('src');
 const violations = [];
+const scanTargets = [
+  { dir: path.resolve('src'), pattern: /\.(ts|tsx|js|mjs)$/ },
+  { dir: path.resolve('public'), pattern: /\.js$/ },
+];
 
-function scanDir(dir) {
+function scan(dir, pattern) {
+  if (!fs.existsSync(dir)) return;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      scanDir(fullPath);
-    } else if (/\.(ts|tsx|js|mjs)$/.test(entry.name)) {
+      scan(fullPath, pattern);
+    } else if (pattern.test(entry.name)) {
       const content = fs.readFileSync(fullPath, 'utf8');
       const relPath = path.relative(process.cwd(), fullPath).replace(/\\/g, '/');
 
@@ -29,14 +33,16 @@ function scanDir(dir) {
         violations.push(`${relPath}: new OPlanDatabase() must only occur in db.ts`);
       }
 
-      if (/\([^)]*\bdbName\b[^=)]*=[^)]*\)/.test(content)) {
+      if (/(?<!\b(?:const|let|var)\s+)(?<!this\.)\bdbName\b(?:\s*:[^=,){;\n]+)?\s*=(?![=>])/.test(content)) {
         violations.push(`${relPath}: Parameter dbName must not have default value`);
       }
     }
   }
 }
 
-scanDir(srcDir);
+for (const target of scanTargets) {
+  scan(target.dir, target.pattern);
+}
 
 if (violations.length > 0) {
   console.error('❌ Isolation check FAILED:');
