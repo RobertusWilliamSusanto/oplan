@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-page-custom-font */
 import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
+import { isDemoMode } from '@/lib/app-mode';
 import './globals.css';
 
 const inter = Inter({ subsets: ['latin'] });
@@ -32,17 +33,19 @@ export default function RootLayout({
       </head>
       <body className={`${inter.className} bg-[#0F1115] text-[#e2e2e8] antialiased`}>
         {children}
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `
-              if ('serviceWorker' in navigator) {
-                window.addEventListener('load', function() {
-                  navigator.serviceWorker.register('/sw.js');
-                });
-              }
-            `,
-          }}
-        />
+        {!isDemoMode() && (
+          <script
+            dangerouslySetInnerHTML={{
+              __html: `
+                if ('serviceWorker' in navigator) {
+                  window.addEventListener('load', function() {
+                    navigator.serviceWorker.register('/sw.js');
+                  });
+                }
+              `,
+            }}
+          />
+        )}
       </body>
     </html>
   );
