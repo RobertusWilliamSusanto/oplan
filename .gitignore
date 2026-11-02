@@ -32,3 +32,4 @@ Thumbs.db
 
 # Dexie & Local Cache Temp
 *.log
+*.tsbuildinfo
