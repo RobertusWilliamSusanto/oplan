@@ -17,7 +17,7 @@ function scan(dir, pattern) {
       const content = fs.readFileSync(fullPath, 'utf8');
       const relPath = path.relative(process.cwd(), fullPath).replace(/\\/g, '/');
 
-      if (relPath !== 'src/lib/app-mode.ts') {
+      if (relPath !== 'src/lib/repository-factory.ts') {
         if (/['"`]OPlanDatabase['"`]/.test(content)) {
           violations.push(`${relPath}: Forbidden string 'OPlanDatabase'`);
         }
@@ -25,7 +25,7 @@ function scan(dir, pattern) {
           violations.push(`${relPath}: Forbidden reference to REAL_DATABASE_NAME`);
         }
         if (/(?:new\s+DexieTaskRepository|getDatabase)\s*\(\s*['"`]/.test(content)) {
-          violations.push(`${relPath}: Database name literals must only exist in app-mode.ts`);
+          violations.push(`${relPath}: Database name literals must only exist in repository-factory.ts`);
         }
       }
 

@@ -3,15 +3,12 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { LocalTask } from '@/lib/db';
 import type { ITaskRepository } from '@/lib/repositories/types';
-import { getTaskRepository } from '@/lib/app-mode';
 
 /**
- * Hook reaktif untuk membaca daftar task dari repository.
+ * Hook reaktif untuk membaca daftar task dari repository yang diberikan secara eksplisit.
  * Memanfaatkan useLiveQuery Dexie untuk memperbarui UI otomatis saat data berubah.
- * Default menggunakan repository aktif dari getTaskRepository().
  */
-export function useTasks(repo?: ITaskRepository): LocalTask[] {
-  const activeRepo = repo ?? getTaskRepository();
-  const tasks = useLiveQuery(() => activeRepo.getAllTasks(), [activeRepo]);
+export function useTasks(repo: ITaskRepository): LocalTask[] {
+  const tasks = useLiveQuery(() => repo.getAllTasks(), [repo]);
   return tasks ?? [];
 }
