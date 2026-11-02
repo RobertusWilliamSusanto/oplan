@@ -20,6 +20,9 @@ function scanDir(dir) {
         if (/\bREAL_DATABASE_NAME\b/.test(content)) {
           violations.push(`${relPath}: Forbidden reference to REAL_DATABASE_NAME`);
         }
+        if (/(?:new\s+DexieTaskRepository|getDatabase)\s*\(\s*['"`]/.test(content)) {
+          violations.push(`${relPath}: Database name literals must only exist in app-mode.ts`);
+        }
       }
 
       if (relPath !== 'src/lib/db.ts' && /new\s+OPlanDatabase\s*\(/.test(content)) {
