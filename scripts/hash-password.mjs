@@ -1,6 +1,7 @@
 import readline from 'node:readline';
 import { randomBytes } from 'node:crypto';
 import { register } from 'node:module';
+import { createKeyHandlerState, applyKeyChunk } from './key-handler.mjs';
 
 register(new URL('./ts-resolver.mjs', import.meta.url));
 
@@ -9,7 +10,7 @@ const { hashPassword } = await import('../src/server/password.ts');
 function readPasswordTTY(prompt) {
   return new Promise((resolve) => {
     process.stdout.write(prompt);
-    let password = '';
+    let state = createKeyHandlerState();
 
     const cleanup = () => {
       try {
@@ -32,27 +33,19 @@ function readPasswordTTY(prompt) {
     process.once('SIGINT', onExitSignal);
 
     const onData = (chunk) => {
-      const str = String(chunk);
-      for (let i = 0; i < str.length; i++) {
-        const ch = str[i];
-        if (ch === '\u0003') { // Ctrl+C
-          cleanup();
-          process.removeListener('SIGINT', onExitSignal);
-          process.stdout.write('\n');
-          process.exit(130);
-        } else if (ch === '\r' || ch === '\n' || ch === '\u0004') {
-          cleanup();
-          process.removeListener('SIGINT', onExitSignal);
-          process.stdout.write('\n');
-          resolve(password);
-          return;
-        } else if (ch === '\b' || ch === '\x7f') { // Backspace
-          if (password.length > 0) {
-            password = password.slice(0, -1);
-          }
-        } else if (ch.charCodeAt(0) >= 32) { // Karakter cetak atau teks paste
-          password += ch;
-        }
+      const res = applyKeyChunk(state, chunk);
+      state = res.state;
+
+      if (res.aborted) {
+        cleanup();
+        process.removeListener('SIGINT', onExitSignal);
+        process.stdout.write('\n');
+        process.exit(130);
+      } else if (res.done) {
+        cleanup();
+        process.removeListener('SIGINT', onExitSignal);
+        process.stdout.write('\n');
+        resolve(res.value);
       }
     };
 
