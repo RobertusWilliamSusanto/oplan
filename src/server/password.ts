@@ -6,7 +6,6 @@ export const SCRYPT_CONFIG = {
   p: 1,
   keylen: 32, // 32 bytes (256-bit derived key)
   saltBytes: 16, // 16 bytes salt
-  maxmem: 64 * 1024 * 1024, // 64 MiB (> 32 MiB yang dibutuhkan N=32768, r=8)
 } as const;
 
 // Parameter bounds untuk mencegah DoS dan parameter lemah
@@ -17,9 +16,23 @@ export const PARAM_BOUNDS = {
   maxR: 16,
   minP: 1,
   maxP: 4,
-  maxmem: 64 * 1024 * 1024,
   maxPasswordLength: 256,
 } as const;
+
+export interface HashPasswordOptions {
+  N?: number;
+  r?: number;
+  p?: number;
+}
+
+/**
+ * Menghitung batas memori (maxmem) scrypt secara dinamis dari parameter N dan r.
+ * Rumus dasar kebutuhan memori scrypt adalah 128 * N * r byte.
+ * Diberikan margin pengali 2.0 untuk alokasi internal Node.js/OpenSSL.
+ */
+export function calculateMaxmem(N: number, r: number): number {
+  return Math.ceil(128 * N * r * 2);
+}
 
 function scryptDerive(
   password: string,
@@ -43,23 +56,43 @@ function scryptDerive(
  * Format standar aman: scrypt:N:r:p:saltB64url:hashB64url
  * Tanpa karakter $, #, spasi, atau kutip untuk kompatibilitas penuh dotenv.
  */
-export async function hashPassword(password: string): Promise<string> {
+export async function hashPassword(
+  password: string,
+  options?: HashPasswordOptions
+): Promise<string> {
   if (typeof password !== 'string' || password.length === 0 || password.length > PARAM_BOUNDS.maxPasswordLength) {
     throw new Error(`Kata sandi harus berupa teks 1-${PARAM_BOUNDS.maxPasswordLength} karakter`);
   }
 
+  const N = options?.N ?? SCRYPT_CONFIG.N;
+  const r = options?.r ?? SCRYPT_CONFIG.r;
+  const p = options?.p ?? SCRYPT_CONFIG.p;
+
+  if (
+    N < PARAM_BOUNDS.minN ||
+    N > PARAM_BOUNDS.maxN ||
+    r < PARAM_BOUNDS.minR ||
+    r > PARAM_BOUNDS.maxR ||
+    p < PARAM_BOUNDS.minP ||
+    p > PARAM_BOUNDS.maxP
+  ) {
+    throw new Error('Parameter scrypt berada di luar batas yang diizinkan');
+  }
+
   const salt = randomBytes(SCRYPT_CONFIG.saltBytes);
+  const maxmem = calculateMaxmem(N, r);
+
   const derivedKey = await scryptDerive(password, salt, SCRYPT_CONFIG.keylen, {
-    N: SCRYPT_CONFIG.N,
-    r: SCRYPT_CONFIG.r,
-    p: SCRYPT_CONFIG.p,
-    maxmem: SCRYPT_CONFIG.maxmem,
+    N,
+    r,
+    p,
+    maxmem,
   });
 
   const saltB64url = salt.toString('base64url');
   const hashB64url = derivedKey.toString('base64url');
 
-  return `scrypt:${SCRYPT_CONFIG.N}:${SCRYPT_CONFIG.r}:${SCRYPT_CONFIG.p}:${saltB64url}:${hashB64url}`;
+  return `scrypt:${N}:${r}:${p}:${saltB64url}:${hashB64url}`;
 }
 
 /**
@@ -129,11 +162,12 @@ export async function verifyPassword(password: string, storedHash: string): Prom
       return false;
     }
 
+    const maxmem = calculateMaxmem(N, r);
     const derivedKey = await scryptDerive(password, salt, expectedDerivedKey.length, {
       N,
       r,
       p,
-      maxmem: PARAM_BOUNDS.maxmem,
+      maxmem,
     });
 
     if (derivedKey.length !== expectedDerivedKey.length) {
