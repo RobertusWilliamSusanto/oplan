@@ -10,6 +10,7 @@
     "lint": "eslint",
     "test:backup": "node --experimental-strip-types scripts/test-backup-validator.mjs",
     "test:auth": "node --experimental-strip-types scripts/test-auth.mjs",
+    "test:http": "node --experimental-strip-types scripts/test-http.mjs",
     "hash:password": "node --experimental-strip-types scripts/hash-password.mjs"
   },
   "dependencies": {
