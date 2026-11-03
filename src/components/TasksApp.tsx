@@ -156,6 +156,19 @@ export function TasksApp({ mode }: { mode: AppMode }) {
   // Repository-backed Live Tasks
   const tasks = useTasks(taskRepo);
   const isLoading = !isReady || tasks === undefined;
+  const [storageError, setStorageError] = useState<string | null>(null);
+
+  // Fallback jika IndexedDB macet atau diblokir: batas waktu 5 detik
+  useEffect(() => {
+    if (tasks !== undefined) {
+      if (storageError) setStorageError(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setStorageError('Penyimpanan browser tidak tersedia. Aktifkan penyimpanan situs atau gunakan jendela non-privat.');
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [tasks, storageError]);
 
   const handleToggleTask = (task: LocalTask) => {
     taskRepo.toggleTaskCompletion(task.id, !task.isCompleted);
@@ -510,7 +523,9 @@ export function TasksApp({ mode }: { mode: AppMode }) {
                 </div>
 
                 <div className="bg-[#11151D] rounded-2xl border border-[#232938] overflow-hidden">
-                  {isLoading ? (
+                  {storageError ? (
+                    <div className="p-6 text-xs text-[#F28B82] font-mono text-center">{storageError}</div>
+                  ) : isLoading ? (
                     <div className="p-6 text-xs text-[#8EA6FF] font-mono text-center">{loadingText}</div>
                   ) : filteredTasks.length === 0 ? (
                     <div className="p-4 text-xs text-[#6E7686] italic text-center">No tasks found for this filter range.</div>
@@ -534,7 +549,9 @@ export function TasksApp({ mode }: { mode: AppMode }) {
                   </div>
 
                   <div className="bg-[#11151D] rounded-2xl border border-[#232938] overflow-hidden">
-                    {isLoading ? (
+                    {storageError ? (
+                      <div className="p-6 text-xs text-[#F28B82] font-mono text-center">{storageError}</div>
+                    ) : isLoading ? (
                       <div className="p-6 text-xs text-[#8EA6FF] font-mono text-center">{loadingText}</div>
                     ) : todayTasks.length === 0 ? (
                       <div className="p-4 text-xs text-[#6E7686] italic text-center">No tasks scheduled for today.</div>
