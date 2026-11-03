@@ -19,7 +19,7 @@ const {
   getSessionWithStore,
   validateCredentials,
   SESSION_COOKIE_NAME,
-} = await import('../src/server/auth.ts');
+} = await import('../src/server/auth-core.ts');
 
 const require = createRequire(import.meta.url);
 const { loadEnvConfig } = require('@next/env');
