@@ -10,12 +10,7 @@ export type { SessionPayload };
 export type UserSession = SessionPayload;
 
 export const SESSION_COOKIE_NAME = 'oplan_session';
-export {
-  SESSION_TTL_SECONDS,
-  loginWithStore,
-  logoutWithStore,
-  getSessionWithStore,
-};
+export { SESSION_TTL_SECONDS };
 
 export type AuthFailureReason =
   | 'env_missing'
