@@ -1,16 +1,29 @@
 import { scrypt, randomBytes, timingSafeEqual } from 'node:crypto';
 
-const SCRYPT_CONFIG = {
-  N: 16384,
+export const SCRYPT_CONFIG = {
+  N: 32768, // 2^15
   r: 8,
   p: 1,
-  keylen: 64,
+  keylen: 32, // 32 bytes (256-bit derived key)
+  saltBytes: 16, // 16 bytes salt
+  maxmem: 64 * 1024 * 1024, // 64 MiB (> 32 MiB yang dibutuhkan N=32768, r=8)
+} as const;
+
+// Parameter bounds untuk mencegah DoS dan parameter lemah
+export const PARAM_BOUNDS = {
+  minN: 16384, // 2^14
+  maxN: 131072, // 2^17
+  minR: 1,
+  maxR: 16,
+  minP: 1,
+  maxP: 4,
   maxmem: 64 * 1024 * 1024,
+  maxPasswordLength: 256,
 } as const;
 
 function scryptDerive(
   password: string,
-  salt: string,
+  salt: Buffer,
   keylen: number,
   options: { N: number; r: number; p: number; maxmem: number }
 ): Promise<Buffer> {
@@ -27,14 +40,15 @@ function scryptDerive(
 
 /**
  * Hash password menggunakan algoritma scrypt via node:crypto.
- * Menghasilkan format terstandardisasi: scrypt$<N>$<r>$<p>$<salt_hex>$<derived_key_hex>
+ * Format standar aman: scrypt:N:r:p:saltB64url:hashB64url
+ * Tanpa karakter $, #, spasi, atau kutip untuk kompatibilitas penuh dotenv.
  */
 export async function hashPassword(password: string): Promise<string> {
-  if (typeof password !== 'string' || password.length === 0) {
-    throw new Error('Kata sandi tidak boleh kosong');
+  if (typeof password !== 'string' || password.length === 0 || password.length > PARAM_BOUNDS.maxPasswordLength) {
+    throw new Error(`Kata sandi harus berupa teks 1-${PARAM_BOUNDS.maxPasswordLength} karakter`);
   }
 
-  const salt = randomBytes(16).toString('hex');
+  const salt = randomBytes(SCRYPT_CONFIG.saltBytes);
   const derivedKey = await scryptDerive(password, salt, SCRYPT_CONFIG.keylen, {
     N: SCRYPT_CONFIG.N,
     r: SCRYPT_CONFIG.r,
@@ -42,13 +56,18 @@ export async function hashPassword(password: string): Promise<string> {
     maxmem: SCRYPT_CONFIG.maxmem,
   });
 
-  return `scrypt$${SCRYPT_CONFIG.N}$${SCRYPT_CONFIG.r}$${SCRYPT_CONFIG.p}$${salt}$${derivedKey.toString('hex')}`;
+  const saltB64url = salt.toString('base64url');
+  const hashB64url = derivedKey.toString('base64url');
+
+  return `scrypt:${SCRYPT_CONFIG.N}:${SCRYPT_CONFIG.r}:${SCRYPT_CONFIG.p}:${saltB64url}:${hashB64url}`;
 }
 
 /**
- * Verifikasi kecocokan password dengan scrypt hash yang tersimpan.
- * Menggunakan timingSafeEqual untuk mencegah serangan side-channel timing.
- * Mengembalikan false secara fail-closed jika terjadi anomali atau kesalahan format.
+ * Verifikasi kecocokan password dengan hash scrypt tersimpan.
+ * Memvalidasi format ketat scrypt:N:r:p:saltB64url:hashB64url dan batas parameter aman.
+ * Menolak instan (fail-closed) tanpa menjalankan KDF jika parameter di luar batas aman.
+ * Menggunakan timingSafeEqual untuk mencegah serangan timing side-channel.
+ * Tidak pernah melempar exception (fail-closed).
  */
 export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
   try {
@@ -56,39 +75,72 @@ export async function verifyPassword(password: string, storedHash: string): Prom
       return false;
     }
 
-    if (password.length === 0 || storedHash.length === 0) {
+    if (password.length === 0 || password.length > PARAM_BOUNDS.maxPasswordLength) {
       return false;
     }
 
-    // Format yang diharapkan: scrypt$<N>$<r>$<p>$<salt_hex>$<hash_hex>
-    const match = storedHash.match(/^scrypt\$(\d+)\$(\d+)\$(\d+)\$([0-9a-fA-F]{32})\$([0-9a-fA-F]{128})$/);
-    if (!match) {
+    // Hash dilarang memuat $, #, spasi, atau kutip
+    if (/[$#\s'"]/.test(storedHash)) {
       return false;
     }
 
-    const [, nStr, rStr, pStr, saltHex, expectedDerivedHex] = match;
+    const parts = storedHash.split(':');
+    if (parts.length !== 6) {
+      return false;
+    }
+
+    const [algo, nStr, rStr, pStr, saltB64url, hashB64url] = parts;
+    if (algo !== 'scrypt') {
+      return false;
+    }
+
+    // Pastikan N, r, p berupa bilangan bulat positif murni
+    if (!/^\d+$/.test(nStr) || !/^\d+$/.test(rStr) || !/^\d+$/.test(pStr)) {
+      return false;
+    }
+
     const N = parseInt(nStr, 10);
     const r = parseInt(rStr, 10);
     const p = parseInt(pStr, 10);
 
-    // Batasi parameter agar tidak terjadi serangan DoS alokasi memori
-    if (N < 1024 || N > 65536 || r < 1 || r > 32 || p < 1 || p > 16) {
+    // Validasi batas parameter: 2^14 <= N <= 2^17, 1 <= r <= 16, 1 <= p <= 4
+    // Di luar batas -> tolak TANPA menjalankan KDF
+    if (
+      N < PARAM_BOUNDS.minN ||
+      N > PARAM_BOUNDS.maxN ||
+      r < PARAM_BOUNDS.minR ||
+      r > PARAM_BOUNDS.maxR ||
+      p < PARAM_BOUNDS.minP ||
+      p > PARAM_BOUNDS.maxP
+    ) {
       return false;
     }
 
-    const expectedBuffer = Buffer.from(expectedDerivedHex, 'hex');
-    const derivedBuffer = await scryptDerive(password, saltHex, expectedBuffer.length, {
+    // Validasi karakter base64url pada salt dan hash
+    if (!/^[A-Za-z0-9_-]+$/.test(saltB64url) || !/^[A-Za-z0-9_-]+$/.test(hashB64url)) {
+      return false;
+    }
+
+    const salt = Buffer.from(saltB64url, 'base64url');
+    const expectedDerivedKey = Buffer.from(hashB64url, 'base64url');
+
+    // Salt harus tepat 16 byte, hash harus tepat 32 byte
+    if (salt.length !== 16 || expectedDerivedKey.length !== 32) {
+      return false;
+    }
+
+    const derivedKey = await scryptDerive(password, salt, expectedDerivedKey.length, {
       N,
       r,
       p,
-      maxmem: SCRYPT_CONFIG.maxmem,
+      maxmem: PARAM_BOUNDS.maxmem,
     });
 
-    if (derivedBuffer.length !== expectedBuffer.length) {
+    if (derivedKey.length !== expectedDerivedKey.length) {
       return false;
     }
 
-    return timingSafeEqual(derivedBuffer, expectedBuffer);
+    return timingSafeEqual(derivedKey, expectedDerivedKey);
   } catch {
     return false;
   }
