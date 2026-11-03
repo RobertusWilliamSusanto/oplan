@@ -108,7 +108,7 @@ const testCases = [
     expectedValid: false,
   },
   {
-    name: '13. ID duplikat dalam berkas',
+    name: '13. ID duplikat dalam berkas (ditolak fail-closed)',
     input: JSON.stringify({
       ...validPayload,
       tasks: [
@@ -116,8 +116,7 @@ const testCases = [
         { ...validTask, id: 'dup-id', title: 'Tugas Kedua (Duplikat ID)' },
       ],
     }),
-    expectedValid: true, // Skema array meloloskan, Dexie put() akan meng-upsert (menimpa) entri pertama
-    note: 'Perilaku: Validator meloloskan skema. Saat transaksi IndexedDB dibuka, operasi put() pada entri kedua akan menimpa entri pertama karena ID sama (upsert/merge).',
+    expectedValid: false,
   },
 ];
 

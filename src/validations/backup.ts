@@ -45,6 +45,20 @@ export const backupPayloadSchema = z.object({
   tasks: z.array(taskSchema, {
     error: 'Daftar tugas harus berupa array',
   }).max(MAX_BACKUP_TASKS, { error: `Jumlah tugas melebihi batas maksimum ${MAX_BACKUP_TASKS}` }),
+}).superRefine((data, ctx) => {
+  const seenIds = new Set<string>();
+  for (let i = 0; i < data.tasks.length; i++) {
+    const id = data.tasks[i].id;
+    if (seenIds.has(id)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Ditemukan ID tugas duplikat di dalam berkas cadangan',
+        path: ['tasks', i, 'id'],
+      });
+      return;
+    }
+    seenIds.add(id);
+  }
 });
 
 export type ValidatedBackupPayload = z.infer<typeof backupPayloadSchema>;
