@@ -4,13 +4,19 @@ import { spawn } from 'node:child_process';
 import net from 'node:net';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import { register } from 'node:module';
+
+if (!fs.existsSync(path.resolve('.next'))) {
+  console.error('\n❌ Direktori .next belum dibangun. Jalankan "npm run build" terlebih dahulu sebelum menjalankan test:http.\n');
+  process.exit(1);
+}
 
 register(new URL('./ts-resolver.mjs', import.meta.url));
 
 const { hashPassword } = await import('../src/server/password.ts');
 const { createSessionToken, SESSION_TTL_SECONDS } = await import('../src/server/session.ts');
-const { SESSION_COOKIE_NAME, loginWithStore } = await import('../src/server/auth-core.ts');
+const { SESSION_COOKIE_NAME, loginWithStore, logoutWithStore } = await import('../src/server/auth-core.ts');
 const { UI_STRINGS } = await import('../src/lib/ui-strings.ts');
 
 function getFreePort() {
@@ -194,10 +200,10 @@ describe('Pengujian HTTP End-to-End & Invarian Proxy OPlan (L4-e)', async () => 
 
   it('7. Security headers ada di semua respons (next, rewrite, redirect)', async () => {
     const endpoints = [
-      { url: `http://127.0.0.1:${portServerA}/`, cookie: '' },
-      { url: `http://127.0.0.1:${portServerA}/owner`, cookie: '' },
-      { url: `http://127.0.0.1:${portServerA}/login`, cookie: '' },
-      { url: `http://127.0.0.1:${portServerA}/`, cookie: `${SESSION_COOKIE_NAME}=${validToken}` },
+      { url: `http://127.0.0.1:${portServerA}/`, cookie: '', expectNoRobots: true },
+      { url: `http://127.0.0.1:${portServerA}/owner`, cookie: '', expectNoRobots: false },
+      { url: `http://127.0.0.1:${portServerA}/login`, cookie: '', expectNoRobots: false },
+      { url: `http://127.0.0.1:${portServerA}/`, cookie: `${SESSION_COOKIE_NAME}=${validToken}`, expectNoRobots: false },
     ];
 
     for (const ep of endpoints) {
@@ -214,6 +220,8 @@ describe('Pengujian HTTP End-to-End & Invarian Proxy OPlan (L4-e)', async () => 
 
       if (ep.url.includes('/login') || ep.url.includes('/owner')) {
         assert.equal(res.headers.get('x-robots-tag'), 'noindex, nofollow');
+      } else if (ep.expectNoRobots) {
+        assert.equal(res.headers.get('x-robots-tag'), null, 'Rute "/" publik tanpa cookie dilarang memuat X-Robots-Tag');
       }
     }
   });
@@ -299,11 +307,13 @@ describe('Pengujian HTTP End-to-End & Invarian Proxy OPlan (L4-e)', async () => 
 
     const origHash = process.env.OWNER_PASSWORD_HASH;
     const origSecret = process.env.SESSION_SECRET;
+    const origNodeEnv = process.env.NODE_ENV;
     try {
       process.env.OWNER_PASSWORD_HASH = TEST_HASH;
       process.env.SESSION_SECRET = TEST_SECRET;
+      process.env.NODE_ENV = 'production';
 
-      // Uji login berhasil
+      // Uji login berhasil dengan atribut cookie lengkap di mode production
       const successRes = await loginWithStore(TEST_PASSWORD, mockStore);
       assert.equal(successRes.success, true);
       const sessionCookie = mockStore.cookies.get(SESSION_COOKIE_NAME);
@@ -311,7 +321,19 @@ describe('Pengujian HTTP End-to-End & Invarian Proxy OPlan (L4-e)', async () => 
       assert.equal(sessionCookie.options.httpOnly, true);
       assert.equal(sessionCookie.options.sameSite, 'lax');
       assert.equal(sessionCookie.options.path, '/');
-      assert.equal(sessionCookie.options.maxAge, SESSION_TTL_SECONDS);
+      assert.equal(sessionCookie.options.secure, true, 'Atribut Secure harus aktif pada mode production');
+      assert.equal(sessionCookie.options.maxAge, 1209600);
+
+      // Uji logout lewat server action core
+      await logoutWithStore(mockStore);
+      assert.equal(mockStore.cookies.has(SESSION_COOKIE_NAME), false, 'Cookie sesi harus dihapus setelah logout');
+
+      // Verifikasi GET / sesudahnya tanpa cookie tetap melayani Mode Demo
+      const resAfterLogout = await fetch(`http://127.0.0.1:${portServerA}/`, { redirect: 'manual' });
+      assert.equal(resAfterLogout.status, 200);
+      const htmlAfterLogout = await resAfterLogout.text();
+      assert.ok(htmlAfterLogout.includes('Mode Demo'), 'GET / sesudah logout harus menyajikan Mode Demo');
+      assert.ok(!htmlAfterLogout.includes('Mode Pribadi'), 'GET / sesudah logout dilarang menyajikan Mode Pribadi');
 
       // Uji login salah dengan timing delay >= 600 ms di loginAction
       const { loginAction } = await import('../src/server/actions/auth.ts');
@@ -330,6 +352,7 @@ describe('Pengujian HTTP End-to-End & Invarian Proxy OPlan (L4-e)', async () => 
       assert.equal(loginSchema.safeParse({ password: 'a'.repeat(257) }).success, false);
       assert.equal(loginSchema.safeParse({ password: TEST_PASSWORD }).success, true);
     } finally {
+      process.env.NODE_ENV = origNodeEnv;
       if (origHash !== undefined) process.env.OWNER_PASSWORD_HASH = origHash;
       else delete process.env.OWNER_PASSWORD_HASH;
       if (origSecret !== undefined) process.env.SESSION_SECRET = origSecret;
