@@ -5,6 +5,7 @@ const violations = [];
 const scanTargets = [
   { dir: path.resolve('src'), pattern: /\.(ts|tsx|js|mjs)$/ },
   { dir: path.resolve('public'), pattern: /\.js$/ },
+  { dir: path.resolve('scripts'), pattern: /\.(js|mjs)$/ },
 ];
 
 function scan(dir, pattern) {
@@ -16,7 +17,9 @@ function scan(dir, pattern) {
     } else if (pattern.test(entry.name)) {
       const content = fs.readFileSync(fullPath, 'utf8');
       const relPath = path.relative(process.cwd(), fullPath).replace(/\\/g, '/');
+      if (relPath === 'scripts/check-isolation.mjs') continue;
 
+      // 1. Invarian String Database
       if (relPath !== 'src/lib/repository-factory.ts') {
         if (/['"`]OPlanDatabase['"`]/.test(content)) {
           violations.push(`${relPath}: Forbidden string 'OPlanDatabase'`);
@@ -35,6 +38,38 @@ function scan(dir, pattern) {
 
       if (/(?<!\b(?:const|let|var)\s+)(?<!this\.)\bdbName\b(?:\s*:[^=,){;\n]+)?\s*=(?![=>])/.test(content)) {
         violations.push(`${relPath}: Parameter dbName must not have default value`);
+      }
+
+      // L4-d (1): Literal mode 'real' sebagai nilai prop hanya di src/app/owner/page.tsx
+      if (relPath !== 'src/app/owner/page.tsx') {
+        if (/\bmode\s*=\s*['"]real['"]/.test(content) || /<TasksApp[^>]*\bmode\s*=\s*\{?['"]real['"]\}?/.test(content)) {
+          violations.push(`${relPath}: Literal prop mode="real" is only permitted in src/app/owner/page.tsx`);
+        }
+      }
+
+      // L4-d (2): Nama berawalan NEXT_PUBLIC_ yang mengandung PASSWORD, SECRET, SESSION, atau OWNER dilarang di seluruh repo
+      if (/NEXT_PUBLIC_[A-Za-z0-9_]*(?:PASSWORD|SECRET|SESSION|OWNER)[A-Za-z0-9_]*/i.test(content)) {
+        violations.push(`${relPath}: Forbidden NEXT_PUBLIC_ variable matching auth/session/owner pattern`);
+      }
+
+      // L4-d (3): OWNER_PASSWORD_HASH dan SESSION_SECRET hanya dibaca di src/server/ dan src/proxy.ts (khusus SESSION_SECRET)
+      if (/\bOWNER_PASSWORD_HASH\b/.test(content)) {
+        if (!relPath.startsWith('src/server/') && !relPath.startsWith('scripts/')) {
+          violations.push(`${relPath}: OWNER_PASSWORD_HASH must only be read in src/server/ or test scripts`);
+        }
+      }
+
+      if (/\bSESSION_SECRET\b/.test(content)) {
+        if (!relPath.startsWith('src/server/') && relPath !== 'src/proxy.ts' && !relPath.startsWith('scripts/')) {
+          violations.push(`${relPath}: SESSION_SECRET must only be read in src/server/, src/proxy.ts, or test scripts`);
+        }
+      }
+
+      // L4-d (4): Identifier WithStore hanya di src/server/auth-core.ts dan scripts/
+      if (relPath !== 'src/server/auth-core.ts' && !relPath.startsWith('scripts/')) {
+        if (/\w*WithStore\w*/.test(content)) {
+          violations.push(`${relPath}: Identifier 'WithStore' is only allowed in src/server/auth-core.ts and scripts/`);
+        }
       }
     }
   }

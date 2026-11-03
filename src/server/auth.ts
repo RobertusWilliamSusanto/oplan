@@ -1,7 +1,7 @@
 import {
-  loginWithStore,
-  logoutWithStore,
-  getSessionWithStore,
+  handleLogin,
+  handleLogout,
+  handleGetSession,
   validateCredentials,
   SESSION_COOKIE_NAME,
   SESSION_TTL_SECONDS,
@@ -23,7 +23,7 @@ export async function login(
   try {
     const { cookies } = await import('next/headers');
     const cookieStore = (await cookies()) as unknown as CookieStoreInterface;
-    return await loginWithStore(password, cookieStore);
+    return await handleLogin(password, cookieStore);
   } catch {
     return {
       success: false,
@@ -40,7 +40,7 @@ export async function logout(): Promise<void> {
   try {
     const { cookies } = await import('next/headers');
     const cookieStore = (await cookies()) as unknown as CookieStoreInterface;
-    await logoutWithStore(cookieStore);
+    await handleLogout(cookieStore);
   } catch {
     // Fail-safe
   }
@@ -54,7 +54,7 @@ export async function getSession(): Promise<SessionPayload | null> {
   try {
     const { cookies } = await import('next/headers');
     const cookieStore = (await cookies()) as unknown as CookieStoreInterface;
-    return await getSessionWithStore(cookieStore);
+    return await handleGetSession(cookieStore);
   } catch {
     return null;
   }

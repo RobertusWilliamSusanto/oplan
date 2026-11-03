@@ -10,7 +10,14 @@ export type { SessionPayload };
 export type UserSession = SessionPayload;
 
 export const SESSION_COOKIE_NAME = 'oplan_session';
-export { SESSION_TTL_SECONDS };
+export {
+  loginWithStore,
+  logoutWithStore,
+  getSessionWithStore,
+  loginWithStore as handleLogin,
+  logoutWithStore as handleLogout,
+  getSessionWithStore as handleGetSession,
+};
 
 export interface CookieStoreInterface {
   get(name: string): { value: string } | undefined;

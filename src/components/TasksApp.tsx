@@ -7,6 +7,7 @@ import { createTaskRepository } from '@/lib/repository-factory';
 import { DexieTaskRepository } from '@/lib/repositories/dexie-task-repository';
 import { ensureDemoSeeded, resetDemoData, SEED_FLAG_KEY } from '@/lib/demo-seed';
 import { useTasks } from '@/hooks/useTasks';
+import { logoutAction } from '@/server/actions/auth';
 
 interface TodayBriefData {
   topPriorities: LocalTask[];
@@ -480,7 +481,7 @@ export function TasksApp({ mode }: { mode: AppMode }) {
         </header>
 
         {/* Demo Mode Notice Badge */}
-        {isDemo && (
+        {isDemo ? (
           <div className="flex items-center justify-between px-3.5 py-2.5 mb-6 rounded-xl bg-[#161B25] border border-[#232938] text-[11px] font-mono">
             <div className="flex items-center gap-2 text-[#A0A8B8]">
               <span className="w-2 h-2 rounded-full bg-[#7FD8A6]" />
@@ -493,6 +494,21 @@ export function TasksApp({ mode }: { mode: AppMode }) {
             >
               Reset demo
             </button>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between px-3.5 py-2.5 mb-6 rounded-xl bg-[#161B25] border border-[#8EA6FF]/30 text-[11px] font-mono">
+            <div className="flex items-center gap-2 text-[#F3F5F7]">
+              <span className="w-2 h-2 rounded-full bg-[#8EA6FF]" />
+              <span>Mode Pribadi</span>
+            </div>
+            <form action={logoutAction}>
+              <button 
+                type="submit" 
+                className="text-[#F28B82] hover:underline cursor-pointer font-medium"
+              >
+                Keluar
+              </button>
+            </form>
           </div>
         )}
 
