@@ -1,11 +1,16 @@
 import { verifyPassword } from './password';
-import { createSessionToken, verifySessionToken, type SessionPayload } from './session';
+import {
+  createSessionToken,
+  verifySessionToken,
+  SESSION_TTL_SECONDS,
+  type SessionPayload,
+} from './session';
 
 export type { SessionPayload };
 export type UserSession = SessionPayload;
 
 export const SESSION_COOKIE_NAME = 'oplan_session';
-export const SESSION_DURATION_SECONDS = 7 * 24 * 60 * 60; // 7 hari
+export { SESSION_TTL_SECONDS };
 
 export interface CookieStoreInterface {
   get(name: string): { value: string } | undefined;
@@ -14,24 +19,8 @@ export interface CookieStoreInterface {
 }
 
 /**
- * Menyelesaikan cookie store: memakai override jika tersedia (mis. saat pengujian),
- * atau mengimpor 'next/headers' secara dinamis pada lingkungan runtime Next.js.
- */
-async function resolveCookieStore(override?: CookieStoreInterface): Promise<CookieStoreInterface | null> {
-  if (override) {
-    return override;
-  }
-  try {
-    const { cookies } = await import('next/headers');
-    return (await cookies()) as unknown as CookieStoreInterface;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Memvalidasi kredensial password pemilik terhadap hash di environment variable.
- * Mengembalikan false secara fail-closed jika environment variable tidak disetel.
+ * Memvalidasi kredensial password pemilik terhadap hash di environment variable OWNER_PASSWORD_HASH.
+ * Mengembalikan false secara fail-closed jika environment variable tidak disetel atau format salah.
  */
 export async function validateCredentials(password: string): Promise<boolean> {
   const storedHash = process.env.OWNER_PASSWORD_HASH;
@@ -42,13 +31,12 @@ export async function validateCredentials(password: string): Promise<boolean> {
 }
 
 /**
- * Melakukan proses login pemilik.
- * Menghasilkan token sesi dan menyimpannya di cookie HTTP-only yang aman.
- * Bersifat fail-closed jika secret atau hash password belum dikonfigurasi.
+ * Fungsi inti login yang menerima cookie store secara eksplisit (digunakan untuk pengujian).
+ * Bersifat fail-closed jika kredensial atau secret belum dikonfigurasi.
  */
-export async function login(
+export async function loginWithStore(
   password: string,
-  cookieStoreOverride?: CookieStoreInterface
+  cookieStore: CookieStoreInterface
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const passwordHash = process.env.OWNER_PASSWORD_HASH;
@@ -73,25 +61,21 @@ export async function login(
     const payload: SessionPayload = {
       sub: 'owner',
       iat: nowSeconds,
-      exp: nowSeconds + SESSION_DURATION_SECONDS,
+      exp: nowSeconds + SESSION_TTL_SECONDS,
     };
 
     const token = await createSessionToken(payload, sessionSecret);
-    const cookieStore = await resolveCookieStore(cookieStoreOverride);
 
-    if (cookieStore) {
-      cookieStore.set(SESSION_COOKIE_NAME, token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        path: '/',
-        maxAge: SESSION_DURATION_SECONDS,
-      });
-    }
+    cookieStore.set(SESSION_COOKIE_NAME, token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+      secure: process.env.NODE_ENV === 'production',
+      maxAge: SESSION_TTL_SECONDS,
+    });
 
     return { success: true };
-  } catch (err) {
-    console.error('Login error:', err);
+  } catch {
     return {
       success: false,
       error: 'Terjadi kesalahan sistem saat memproses login',
@@ -100,34 +84,25 @@ export async function login(
 }
 
 /**
- * Menghapus cookie sesi pemilik.
+ * Fungsi inti logout yang menerima cookie store secara eksplisit.
  */
-export async function logout(cookieStoreOverride?: CookieStoreInterface): Promise<void> {
+export async function logoutWithStore(cookieStore: CookieStoreInterface): Promise<void> {
   try {
-    const cookieStore = await resolveCookieStore(cookieStoreOverride);
-    if (cookieStore) {
-      cookieStore.delete(SESSION_COOKIE_NAME);
-    }
-  } catch (err) {
-    console.error('Logout error:', err);
+    cookieStore.delete(SESSION_COOKIE_NAME);
+  } catch {
+    // Fail-safe
   }
 }
 
 /**
- * Membaca dan memvalidasi sesi aktif dari cookie HTTP-only.
- * Mengembalikan SessionPayload jika sah, atau null secara fail-closed jika tidak ada/tidak valid.
+ * Fungsi inti verifikasi sesi yang menerima cookie store secara eksplisit.
  */
-export async function getSession(
-  cookieStoreOverride?: CookieStoreInterface
+export async function getSessionWithStore(
+  cookieStore: CookieStoreInterface
 ): Promise<SessionPayload | null> {
   try {
     const sessionSecret = process.env.SESSION_SECRET;
     if (!sessionSecret || sessionSecret.length < 32) {
-      return null;
-    }
-
-    const cookieStore = await resolveCookieStore(cookieStoreOverride);
-    if (!cookieStore) {
       return null;
     }
 
@@ -137,6 +112,55 @@ export async function getSession(
     }
 
     return await verifySessionToken(cookie.value, sessionSecret);
+  } catch {
+    return null;
+  }
+}
+
+// =========================================================================
+// API PUBLIK RUTE (Server Actions / Server Components / Route Handlers)
+// TIDAK menerima cookie store dari pemanggil; selalu memakai await cookies()
+// =========================================================================
+
+/**
+ * Handler login untuk rute aplikasi / Server Actions.
+ */
+export async function login(
+  password: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { cookies } = await import('next/headers');
+    const cookieStore = (await cookies()) as unknown as CookieStoreInterface;
+    return await loginWithStore(password, cookieStore);
+  } catch {
+    return {
+      success: false,
+      error: 'Gagal mengakses konteks penyimpanan sesi cookie',
+    };
+  }
+}
+
+/**
+ * Handler logout untuk rute aplikasi / Server Actions.
+ */
+export async function logout(): Promise<void> {
+  try {
+    const { cookies } = await import('next/headers');
+    const cookieStore = (await cookies()) as unknown as CookieStoreInterface;
+    await logoutWithStore(cookieStore);
+  } catch {
+    // Fail-safe
+  }
+}
+
+/**
+ * Handler pembacaan sesi aktif untuk Server Components / Server Actions.
+ */
+export async function getSession(): Promise<SessionPayload | null> {
+  try {
+    const { cookies } = await import('next/headers');
+    const cookieStore = (await cookies()) as unknown as CookieStoreInterface;
+    return await getSessionWithStore(cookieStore);
   } catch {
     return null;
   }

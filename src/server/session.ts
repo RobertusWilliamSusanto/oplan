@@ -1,13 +1,15 @@
 export interface SessionPayload {
   sub: 'owner';
-  exp: number; // Timestamp kedaluwarsa dalam detik
-  iat: number; // Timestamp pembuatan dalam detik
+  exp: number; // Timestamp kedaluwarsa dalam detik (bilangan bulat)
+  iat: number; // Timestamp pembuatan dalam detik (bilangan bulat)
 }
 
+export const SESSION_TTL_SECONDS = 14 * 24 * 60 * 60; // 14 hari
+export const MAX_TOKEN_LENGTH = 512;
 const MINIMUM_SECRET_LENGTH = 32;
 
 /**
- * Import HMAC key via Web Crypto API (crypto.subtle)
+ * Import HMAC-SHA256 key via Web Crypto API (crypto.subtle)
  */
 async function importHmacKey(secret: string, usages: KeyUsage[]): Promise<CryptoKey> {
   const secretBytes = new TextEncoder().encode(secret);
@@ -21,7 +23,7 @@ async function importHmacKey(secret: string, usages: KeyUsage[]): Promise<Crypto
 }
 
 /**
- * Menghasilkan token sesi terenkripsi/tertandatangani HMAC-SHA256 (Web Crypto).
+ * Menghasilkan token sesi tertandatangani HMAC-SHA256 (Web Crypto).
  * Format: <payload_base64url>.<signature_base64url>
  */
 export async function createSessionToken(
@@ -40,12 +42,22 @@ export async function createSessionToken(
   const signatureBuffer = await crypto.subtle.sign('HMAC', key, dataToSign);
   const signatureB64Url = Buffer.from(signatureBuffer).toString('base64url');
 
-  return `${payloadB64Url}.${signatureB64Url}`;
+  const token = `${payloadB64Url}.${signatureB64Url}`;
+  if (token.length > MAX_TOKEN_LENGTH) {
+    throw new Error(`Ukuran token sesi melebihi batas maksimum ${MAX_TOKEN_LENGTH} karakter`);
+  }
+
+  return token;
 }
 
 /**
  * Memverifikasi integritas dan masa berlaku token sesi via Web Crypto API.
- * Mengembalikan SessionPayload jika valid, atau null secara fail-closed jika tidak valid.
+ * Batas panjang token (<= 512) diperiksa SEBELUM pemrosesan kriptografi apa pun.
+ * Tanda tangan diverifikasi atas payload mentah SEBELUM proses JSON.parse.
+ * Verifikasi menggunakan crypto.subtle.verify (konstan-waktu).
+ * Validasi payload ketat: sub === 'owner', iat/exp bilangan bulat, exp > iat,
+ * exp - iat <= SESSION_TTL_SECONDS, toleransi iat <= 60 detik di masa depan.
+ * Mengembalikan SessionPayload jika sah, atau null secara fail-closed jika tidak sah.
  */
 export async function verifySessionToken(
   token: string,
@@ -53,6 +65,11 @@ export async function verifySessionToken(
 ): Promise<SessionPayload | null> {
   try {
     if (typeof token !== 'string' || typeof secret !== 'string') {
+      return null;
+    }
+
+    // Pemeriksaan batas panjang sebelum kerja apa pun
+    if (token.length === 0 || token.length > MAX_TOKEN_LENGTH) {
       return null;
     }
 
@@ -73,10 +90,16 @@ export async function verifySessionToken(
       return null;
     }
 
+    // Validasi karakter base64url
+    if (!/^[A-Za-z0-9_-]+$/.test(payloadB64Url) || !/^[A-Za-z0-9_-]+$/.test(signatureB64Url)) {
+      return null;
+    }
+
     const key = await importHmacKey(secret, ['verify']);
     const signatureBuffer = Buffer.from(signatureB64Url, 'base64url');
     const dataToVerify = new TextEncoder().encode(payloadB64Url);
 
+    // Verifikasi tanda tangan konstan-waktu atas string payload mentah SEBELUM JSON.parse
     const isSignatureValid = await crypto.subtle.verify(
       'HMAC',
       key,
@@ -88,10 +111,11 @@ export async function verifySessionToken(
       return null;
     }
 
+    // JSON.parse hanya dijalankan setelah tanda tangan kriptografis terbukti otentik
     const payloadString = Buffer.from(payloadB64Url, 'base64url').toString('utf8');
     const payload = JSON.parse(payloadString) as SessionPayload;
 
-    if (typeof payload !== 'object' || payload === null) {
+    if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
       return null;
     }
 
@@ -99,14 +123,26 @@ export async function verifySessionToken(
       return null;
     }
 
+    if (!Number.isInteger(payload.iat) || !Number.isInteger(payload.exp)) {
+      return null;
+    }
+
+    if (payload.exp <= payload.iat) {
+      return null;
+    }
+
+    if (payload.exp - payload.iat > SESSION_TTL_SECONDS) {
+      return null;
+    }
+
     const nowSeconds = Math.floor(Date.now() / 1000);
 
-    if (typeof payload.exp !== 'number' || payload.exp <= nowSeconds) {
+    if (payload.exp <= nowSeconds) {
       return null;
     }
 
     // Toleransi clock-skew maksimal 60 detik untuk token masa depan
-    if (typeof payload.iat !== 'number' || payload.iat > nowSeconds + 60) {
+    if (payload.iat > nowSeconds + 60) {
       return null;
     }
 
