@@ -10,29 +10,61 @@ function readPasswordTTY(prompt) {
   return new Promise((resolve) => {
     process.stdout.write(prompt);
     let password = '';
-    process.stdin.setRawMode(true);
-    process.stdin.resume();
-    process.stdin.setEncoding('utf8');
 
-    const onData = (ch) => {
-      ch = String(ch);
-      if (ch === '\n' || ch === '\r' || ch === '\u0004') {
-        process.stdin.setRawMode(false);
+    const cleanup = () => {
+      try {
+        if (process.stdin.isTTY && process.stdin.setRawMode) {
+          process.stdin.setRawMode(false);
+        }
         process.stdin.pause();
         process.stdin.removeListener('data', onData);
-        process.stdout.write('\n');
-        resolve(password);
-      } else if (ch === '\u0003') {
-        process.exit(1);
-      } else if (ch === '\b' || ch === '\x7f') {
-        if (password.length > 0) {
-          password = password.slice(0, -1);
-        }
-      } else {
-        password += ch;
+      } catch {
+        // Abaikan error pada penutupan stream
       }
     };
-    process.stdin.on('data', onData);
+
+    const onExitSignal = () => {
+      cleanup();
+      process.stdout.write('\n');
+      process.exit(130);
+    };
+
+    process.once('SIGINT', onExitSignal);
+
+    const onData = (chunk) => {
+      const str = String(chunk);
+      for (let i = 0; i < str.length; i++) {
+        const ch = str[i];
+        if (ch === '\u0003') { // Ctrl+C
+          cleanup();
+          process.removeListener('SIGINT', onExitSignal);
+          process.stdout.write('\n');
+          process.exit(130);
+        } else if (ch === '\r' || ch === '\n' || ch === '\u0004') {
+          cleanup();
+          process.removeListener('SIGINT', onExitSignal);
+          process.stdout.write('\n');
+          resolve(password);
+          return;
+        } else if (ch === '\b' || ch === '\x7f') { // Backspace
+          if (password.length > 0) {
+            password = password.slice(0, -1);
+          }
+        } else if (ch.charCodeAt(0) >= 32) { // Karakter cetak atau teks paste
+          password += ch;
+        }
+      }
+    };
+
+    try {
+      process.stdin.setRawMode(true);
+      process.stdin.resume();
+      process.stdin.setEncoding('utf8');
+      process.stdin.on('data', onData);
+    } catch {
+      cleanup();
+      resolve('');
+    }
   });
 }
 
@@ -83,7 +115,7 @@ if (pwd1.length < 16) {
 const passwordHash = await hashPassword(pwd1);
 const sessionSecret = randomBytes(32).toString('base64url');
 
-console.log('\n# PENTING: Simpan nilai ini di file .env.local atau environment variable server.');
-console.log('# Dilarang meng-commit file .env atau menempelkan secret ke repositori/chat publik.\n');
+console.log('# PENTING: Simpan nilai ini di file .env.local atau environment variable server.');
+console.log('# Dilarang meng-commit file .env atau menempelkan secret ke repositori/chat publik.');
 console.log(`OWNER_PASSWORD_HASH=${passwordHash}`);
 console.log(`SESSION_SECRET=${sessionSecret}`);
