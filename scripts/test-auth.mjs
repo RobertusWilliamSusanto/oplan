@@ -372,10 +372,76 @@ describe('4. Integrasi Autentikasi (loginWithStore, logoutWithStore, getSessionW
     const loginRes = await loginWithStore('kata-sandi-keliru', mockStore);
     assert.equal(loginRes.success, false);
     assert.equal(loginRes.error, 'Kata sandi tidak valid');
+    assert.equal(loginRes.reason, 'bad_password');
     assert.equal(mockStore.get(SESSION_COOKIE_NAME), undefined);
 
     delete process.env.OWNER_PASSWORD_HASH;
     delete process.env.SESSION_SECRET;
+  });
+
+  it('mencatat kode alasan kegagalan autentikasi server-side tanpa membocorkan secret untuk seluruh 5 jalur', async () => {
+    const origWarn = console.warn;
+    const warnings = [];
+    console.warn = (msg) => { warnings.push(String(msg)); };
+
+    const generatedHash = await hashPassword(TEST_PASSWORD);
+    const mockStore = new MockCookieStore();
+
+    try {
+      // 1. Jalur env_missing
+      delete process.env.OWNER_PASSWORD_HASH;
+      delete process.env.SESSION_SECRET;
+      const resEnv = await loginWithStore(TEST_PASSWORD, mockStore);
+      assert.equal(resEnv.success, false);
+      assert.equal(resEnv.reason, 'env_missing');
+      assert.ok(warnings.some(w => w === '[auth] login_failed: env_missing'));
+
+      // 2. Jalur bad_input
+      process.env.OWNER_PASSWORD_HASH = generatedHash;
+      process.env.SESSION_SECRET = TEST_SECRET;
+      const resInput = await loginWithStore('', mockStore);
+      assert.equal(resInput.success, false);
+      assert.equal(resInput.reason, 'bad_input');
+      assert.ok(warnings.some(w => w === '[auth] login_failed: bad_input'));
+
+      // 3. Jalur bad_password
+      const resPass = await loginWithStore('wrong-password-123', mockStore);
+      assert.equal(resPass.success, false);
+      assert.equal(resPass.reason, 'bad_password');
+      assert.ok(warnings.some(w => w === '[auth] login_failed: bad_password'));
+
+      // 4. Jalur cookie_error (store melempar error saat set)
+      const faultyStore = {
+        get() { return undefined; },
+        set() { throw new Error('Cookie quota exceeded'); },
+        delete() {},
+      };
+      const resCookie = await loginWithStore(TEST_PASSWORD, faultyStore);
+      assert.equal(resCookie.success, false);
+      assert.equal(resCookie.reason, 'cookie_error');
+      assert.ok(warnings.some(w => w === '[auth] login_failed: cookie_error'));
+
+      // 5. Jalur unexpected
+      const crashStore = {
+        get() { return undefined; },
+        set() {},
+        delete() {},
+      };
+      const origFloor = Math.floor;
+      Math.floor = () => { throw new Error('Unexpected crash'); };
+      try {
+        const resCrash = await loginWithStore(TEST_PASSWORD, crashStore);
+        assert.equal(resCrash.success, false);
+        assert.equal(resCrash.reason, 'unexpected');
+        assert.ok(warnings.some(w => w === '[auth] login_failed: unexpected'));
+      } finally {
+        Math.floor = origFloor;
+      }
+    } finally {
+      console.warn = origWarn;
+      delete process.env.OWNER_PASSWORD_HASH;
+      delete process.env.SESSION_SECRET;
+    }
   });
 
   it('membuktikan TIDAK ADA secret, hash, password, atau token yang bocor ke console/stdout/stderr', async () => {

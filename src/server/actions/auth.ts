@@ -1,6 +1,6 @@
 'use server';
 
-import { login, logout } from '@/server/auth';
+import { login, logout, logAuthFailure } from '@/server/auth';
 import { loginSchema } from '@/validations/auth';
 import { redirect } from 'next/navigation';
 
@@ -31,6 +31,7 @@ export async function loginAction(
   try {
     const parseResult = loginSchema.safeParse({ password: rawPassword });
     if (!parseResult.success) {
+      logAuthFailure('bad_input');
       await ensureMinDelay();
       return { success: false, error: 'Password salah' };
     }
@@ -41,6 +42,7 @@ export async function loginAction(
       return { success: false, error: 'Password salah' };
     }
   } catch {
+    logAuthFailure('unexpected');
     await ensureMinDelay();
     return { success: false, error: 'Password salah' };
   }

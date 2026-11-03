@@ -3,15 +3,22 @@ import {
   handleLogout,
   handleGetSession,
   validateCredentials,
+  logAuthFailure,
   SESSION_COOKIE_NAME,
   SESSION_TTL_SECONDS,
   type CookieStoreInterface,
   type SessionPayload,
   type UserSession,
+  type AuthFailureReason,
 } from './auth-core';
 
-export { SESSION_COOKIE_NAME, SESSION_TTL_SECONDS, validateCredentials };
-export type { SessionPayload, UserSession };
+export {
+  SESSION_COOKIE_NAME,
+  SESSION_TTL_SECONDS,
+  validateCredentials,
+  logAuthFailure,
+};
+export type { SessionPayload, UserSession, AuthFailureReason };
 
 /**
  * Handler login pemilik untuk rute aplikasi dan Server Actions.
@@ -19,14 +26,16 @@ export type { SessionPayload, UserSession };
  */
 export async function login(
   password: string
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; reason?: AuthFailureReason; error?: string }> {
   try {
     const { cookies } = await import('next/headers');
     const cookieStore = (await cookies()) as unknown as CookieStoreInterface;
     return await handleLogin(password, cookieStore);
   } catch {
+    logAuthFailure('cookie_error');
     return {
       success: false,
+      reason: 'cookie_error',
       error: 'Gagal mengakses konteks penyimpanan sesi cookie',
     };
   }
