@@ -16,7 +16,7 @@ register(new URL('./ts-resolver.mjs', import.meta.url));
 
 const { hashPassword } = await import('../src/server/password.ts');
 const { createSessionToken, SESSION_TTL_SECONDS } = await import('../src/server/session.ts');
-const { SESSION_COOKIE_NAME, loginWithStore, logoutWithStore } = await import('../src/server/auth-core.ts');
+const { SESSION_COOKIE_NAME } = await import('../src/server/auth-core.ts');
 const { UI_STRINGS } = await import('../src/lib/ui-strings.ts');
 
 function extractFormFields(html) {

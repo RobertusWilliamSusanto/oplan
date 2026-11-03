@@ -104,7 +104,7 @@ export function TasksApp({
       window.addEventListener('load', handleLoad);
       return () => window.removeEventListener('load', handleLoad);
     }
-  }, [mode]);
+  }, [isDemo]);
 
   // Seeding otomatis hanya di mode demo saat database kosong
   useEffect(() => {
