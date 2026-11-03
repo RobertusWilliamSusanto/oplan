@@ -8,41 +8,71 @@ function measureHtml(htmlPath, staticDir) {
   }
 
   const html = fs.readFileSync(htmlPath, 'utf8');
-  const scriptRegex = /<script[^>]+src=["']([^"']+)["'][^>]*>/g;
-  const scriptSources = [];
+  const scriptTagRegex = /<script\b([^>]*)>/gi;
+  const scriptEntries = [];
   let match;
-  while ((match = scriptRegex.exec(html)) !== null) {
-    scriptSources.push(match[1]);
+  while ((match = scriptTagRegex.exec(html)) !== null) {
+    const tagAttrs = match[1];
+    const srcMatch = tagAttrs.match(/src=["']([^"']+)["']/i);
+    if (srcMatch) {
+      const src = srcMatch[1];
+      const isNoModule = /\bnomodule\b/i.test(tagAttrs);
+      scriptEntries.push({ src, isNoModule });
+    }
   }
 
-  let firstLoadRaw = 0;
-  let firstLoadGzip = 0;
-  const firstLoadFiles = [];
+  let totalRawWithNoModule = 0;
+  let totalGzipWithNoModule = 0;
+  let totalRawWithoutNoModule = 0;
+  let totalGzipWithoutNoModule = 0;
+  const files = [];
 
-  for (const src of scriptSources) {
-    const rel = src.replace(/^\/_next\/static\//, '');
+  for (const entry of scriptEntries) {
+    const rel = entry.src.replace(/^\/_next\/static\//, '');
     const fullPath = path.join(staticDir, rel);
     if (fs.existsSync(fullPath)) {
       const content = fs.readFileSync(fullPath);
       const rawSize = content.length;
       const gzipSize = zlib.gzipSync(content).length;
-      firstLoadRaw += rawSize;
-      firstLoadGzip += gzipSize;
-      firstLoadFiles.push({
-        src,
+
+      totalRawWithNoModule += rawSize;
+      totalGzipWithNoModule += gzipSize;
+
+      if (!entry.isNoModule) {
+        totalRawWithoutNoModule += rawSize;
+        totalGzipWithoutNoModule += gzipSize;
+      }
+
+      files.push({
+        src: entry.src,
+        isNoModule: entry.isNoModule,
         rawKB: (rawSize / 1024).toFixed(2),
         gzipKB: (gzipSize / 1024).toFixed(2),
+        rawBytes: rawSize,
+        gzipBytes: gzipSize,
       });
     }
   }
 
   return {
-    scriptCount: scriptSources.length,
-    rawBytes: firstLoadRaw,
-    rawKB: (firstLoadRaw / 1024).toFixed(2),
-    gzipBytes: firstLoadGzip,
-    gzipKB: (firstLoadGzip / 1024).toFixed(2),
-    files: firstLoadFiles,
+    scriptCount: scriptEntries.length,
+    withNoModule: {
+      rawBytes: totalRawWithNoModule,
+      rawKB: (totalRawWithNoModule / 1024).toFixed(2),
+      gzipBytes: totalGzipWithNoModule,
+      gzipKB: (totalGzipWithNoModule / 1024).toFixed(2),
+    },
+    withoutNoModule: {
+      rawBytes: totalRawWithoutNoModule,
+      rawKB: (totalRawWithoutNoModule / 1024).toFixed(2),
+      gzipBytes: totalGzipWithoutNoModule,
+      gzipKB: (totalGzipWithoutNoModule / 1024).toFixed(2),
+    },
+    rawBytes: totalRawWithoutNoModule,
+    rawKB: (totalRawWithoutNoModule / 1024).toFixed(2),
+    gzipBytes: totalGzipWithoutNoModule,
+    gzipKB: (totalGzipWithoutNoModule / 1024).toFixed(2),
+    files,
   };
 }
 
