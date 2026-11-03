@@ -155,6 +155,7 @@ export function TasksApp({ mode }: { mode: AppMode }) {
 
   // Repository-backed Live Tasks
   const tasks = useTasks(taskRepo);
+  const isLoading = !isReady || tasks === undefined;
 
   const handleToggleTask = (task: LocalTask) => {
     taskRepo.toggleTaskCompletion(task.id, !task.isCompleted);
@@ -194,11 +195,11 @@ export function TasksApp({ mode }: { mode: AppMode }) {
 
   // MEMOIZED TASKS & FILTERING (Zero Cascading Renders)
   const activeTasks = useMemo(() => {
-    return tasks.filter((t) => !t.isCompleted);
+    return (tasks ?? []).filter((t) => !t.isCompleted);
   }, [tasks]);
 
   const completedTasks = useMemo(() => {
-    return sortByDeadlineAsc(tasks.filter((t) => t.isCompleted));
+    return sortByDeadlineAsc((tasks ?? []).filter((t) => t.isCompleted));
   }, [tasks]);
 
   const filteredTasks = useMemo(() => {
@@ -509,7 +510,7 @@ export function TasksApp({ mode }: { mode: AppMode }) {
                 </div>
 
                 <div className="bg-[#11151D] rounded-2xl border border-[#232938] overflow-hidden">
-                  {!isReady ? (
+                  {isLoading ? (
                     <div className="p-6 text-xs text-[#8EA6FF] font-mono text-center">{loadingText}</div>
                   ) : filteredTasks.length === 0 ? (
                     <div className="p-4 text-xs text-[#6E7686] italic text-center">No tasks found for this filter range.</div>
@@ -533,7 +534,7 @@ export function TasksApp({ mode }: { mode: AppMode }) {
                   </div>
 
                   <div className="bg-[#11151D] rounded-2xl border border-[#232938] overflow-hidden">
-                    {!isReady ? (
+                    {isLoading ? (
                       <div className="p-6 text-xs text-[#8EA6FF] font-mono text-center">{loadingText}</div>
                     ) : todayTasks.length === 0 ? (
                       <div className="p-4 text-xs text-[#6E7686] italic text-center">No tasks scheduled for today.</div>
