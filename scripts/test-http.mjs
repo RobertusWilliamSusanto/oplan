@@ -11,6 +11,7 @@ register(new URL('./ts-resolver.mjs', import.meta.url));
 const { hashPassword } = await import('../src/server/password.ts');
 const { createSessionToken, SESSION_TTL_SECONDS } = await import('../src/server/session.ts');
 const { SESSION_COOKIE_NAME, loginWithStore } = await import('../src/server/auth-core.ts');
+const { UI_STRINGS } = await import('../src/lib/ui-strings.ts');
 
 function getFreePort() {
   return new Promise((resolve, reject) => {
@@ -267,7 +268,7 @@ describe('Pengujian HTTP End-to-End & Invarian Proxy OPlan (L4-e)', async () => 
     }
   });
 
-  it('9. Buktikan hidrasi bersih: SSR HTML /owner memuat "Memuat tugas..." dan TIDAK memuat state kosong "Belum ada tugas"', async () => {
+  it('9. Buktikan hidrasi bersih: SSR HTML /owner memuat string loading dan TIDAK memuat string state kosong', async () => {
     // Ambil SSR HTML dari /owner dengan cookie sesi valid
     const res = await fetch(`http://127.0.0.1:${portServerA}/owner`, {
       headers: { Cookie: `${SESSION_COOKIE_NAME}=${validToken}` },
@@ -276,9 +277,9 @@ describe('Pengujian HTTP End-to-End & Invarian Proxy OPlan (L4-e)', async () => 
     assert.equal(res.status, 200);
     const html = await res.text();
 
-    assert.ok(html.includes('Memuat tugas...'), 'SSR HTML harus memuat teks loading "Memuat tugas..."');
-    assert.ok(!html.includes('No tasks scheduled for today'), 'SSR HTML dilarang memuat state kosong');
-    assert.ok(!html.includes('Belum ada tugas'), 'SSR HTML dilarang memuat teks kosong');
+    assert.ok(html.includes(UI_STRINGS.LOADING_REAL), `SSR HTML harus memuat teks loading "${UI_STRINGS.LOADING_REAL}"`);
+    assert.ok(!html.includes(UI_STRINGS.EMPTY_TODAY), `SSR HTML dilarang memuat state kosong "${UI_STRINGS.EMPTY_TODAY}"`);
+    assert.ok(!html.includes(UI_STRINGS.EMPTY_FILTER_RANGE), `SSR HTML dilarang memuat state kosong "${UI_STRINGS.EMPTY_FILTER_RANGE}"`);
   });
 
   it('10. Server action login & cookie handling: login sah menghasilkan Set-Cookie lengkap (HttpOnly, SameSite, Max-Age), password salah ditolak dengan delay >= 600ms', async () => {

@@ -7,6 +7,7 @@ import { createTaskRepository } from '@/lib/repository-factory';
 import { DexieTaskRepository } from '@/lib/repositories/dexie-task-repository';
 import { ensureDemoSeeded, resetDemoData, SEED_FLAG_KEY } from '@/lib/demo-seed';
 import { useTasks } from '@/hooks/useTasks';
+import { UI_STRINGS } from '@/lib/ui-strings';
 
 interface TodayBriefData {
   topPriorities: LocalTask[];
@@ -92,7 +93,7 @@ export function TasksApp({
   const taskRepo = useMemo(() => createTaskRepository(mode), [mode]);
   // State kesiapan awal identik (false) pada server dan render pertama client
   const [isReady, setIsReady] = useState(false);
-  const loadingText = isDemo ? 'Menyiapkan data demo...' : 'Memuat tugas...';
+  const loadingText = isDemo ? UI_STRINGS.LOADING_DEMO : UI_STRINGS.LOADING_REAL;
 
   // Registrasi Service Worker hanya di mode real
   useEffect(() => {
@@ -169,7 +170,7 @@ export function TasksApp({
   useEffect(() => {
     if (tasks !== undefined) return;
     const timer = setTimeout(() => {
-      setStorageError('Penyimpanan browser tidak tersedia. Aktifkan penyimpanan situs atau gunakan jendela non-privat.');
+      setStorageError(UI_STRINGS.STORAGE_ERROR);
     }, 5000);
     return () => clearTimeout(timer);
   }, [tasks]);
@@ -549,7 +550,7 @@ export function TasksApp({
                   ) : isLoading ? (
                     <div className="p-6 text-xs text-[#8EA6FF] font-mono text-center">{loadingText}</div>
                   ) : filteredTasks.length === 0 ? (
-                    <div className="p-4 text-xs text-[#6E7686] italic text-center">No tasks found for this filter range.</div>
+                    <div className="p-4 text-xs text-[#6E7686] italic text-center">{UI_STRINGS.EMPTY_FILTER_RANGE}</div>
                   ) : (
                     filteredTasks.map((task) => (
                       <TaskRow key={task.id} task={task} onEdit={handleOpenEdit} onToggle={handleToggleTask} showFullDate />
@@ -575,7 +576,7 @@ export function TasksApp({
                     ) : isLoading ? (
                       <div className="p-6 text-xs text-[#8EA6FF] font-mono text-center">{loadingText}</div>
                     ) : todayTasks.length === 0 ? (
-                      <div className="p-4 text-xs text-[#6E7686] italic text-center">No tasks scheduled for today.</div>
+                      <div className="p-4 text-xs text-[#6E7686] italic text-center">{UI_STRINGS.EMPTY_TODAY}</div>
                     ) : (
                       todayTasks.map((task) => (
                         <TaskRow key={task.id} task={task} onEdit={handleOpenEdit} onToggle={handleToggleTask} />
