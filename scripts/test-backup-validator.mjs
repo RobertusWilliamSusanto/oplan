@@ -24,10 +24,12 @@ const testCases = [
   {
     name: '1. Bukan objek (string biasa)',
     input: '"ini bukan objek JSON yang valid"',
+    expectedValid: false,
   },
   {
     name: '2. Tasks bukan array',
     input: JSON.stringify({ ...validPayload, tasks: 'string_bukan_array' }),
+    expectedValid: false,
   },
   {
     name: '3. Title berupa objek',
@@ -35,6 +37,7 @@ const testCases = [
       ...validPayload,
       tasks: [{ ...validTask, title: { teks: 'tidak boleh objek' } }],
     }),
+    expectedValid: false,
   },
   {
     name: '4. Priority tak dikenal',
@@ -42,6 +45,7 @@ const testCases = [
       ...validPayload,
       tasks: [{ ...validTask, priority: 'SUPER_URGENT' }],
     }),
+    expectedValid: false,
   },
   {
     name: '5. Tanggal ngawur',
@@ -49,6 +53,7 @@ const testCases = [
       ...validPayload,
       tasks: [{ ...validTask, createdAt: 'tanggal-ngawur-bukan-iso' }],
     }),
+    expectedValid: false,
   },
   {
     name: '6. 5001 tugas (melebihi batas 5000)',
@@ -56,6 +61,7 @@ const testCases = [
       ...validPayload,
       tasks: Array.from({ length: 5001 }, (_, i) => ({ ...validTask, id: `task-${i}` })),
     }),
+    expectedValid: false,
   },
   {
     name: '7. File 3 MB (melebihi batas 2 MB)',
@@ -68,35 +74,72 @@ const testCases = [
         },
       ],
     }),
+    expectedValid: false,
   },
   {
     name: '8. Version 2 (hanya version 1 yang didukung)',
     input: JSON.stringify({ ...validPayload, version: 2 }),
+    expectedValid: false,
   },
   {
     name: '9. Fixture Valid (harus berhasil)',
     input: JSON.stringify(validPayload),
+    expectedValid: true,
+  },
+  {
+    name: '10. Title string kosong',
+    input: JSON.stringify({
+      ...validPayload,
+      tasks: [{ ...validTask, title: '' }],
+    }),
+    expectedValid: false,
+  },
+  {
+    name: '11. ID bukan string (berupa angka)',
+    input: JSON.stringify({
+      ...validPayload,
+      tasks: [{ ...validTask, id: 12345 }],
+    }),
+    expectedValid: false,
+  },
+  {
+    name: '12. JSON rusak (parse gagal)',
+    input: '{ version: 1, exportedAt: "2026-11-02", tasks: [ invalid json syntax',
+    expectedValid: false,
+  },
+  {
+    name: '13. ID duplikat dalam berkas (ditolak fail-closed)',
+    input: JSON.stringify({
+      ...validPayload,
+      tasks: [
+        { ...validTask, id: 'dup-id', title: 'Tugas Pertama' },
+        { ...validTask, id: 'dup-id', title: 'Tugas Kedua (Duplikat ID)' },
+      ],
+    }),
+    expectedValid: false,
   },
 ];
 
-console.log('=== HASIL PENGUJIAN VALIDATOR CADANGAN ===\n');
+console.log('=== HASIL PENGUJIAN VALIDATOR CADANGAN (13 KASUS) ===\n');
 
 let allPassed = true;
 
 for (const tc of testCases) {
   const result = validateBackupString(tc.input);
-  const isExpectedValid = tc.name.includes('Valid');
-  const pass = isExpectedValid ? result.success : !result.success;
+  const pass = tc.expectedValid ? result.success : !result.success;
 
   if (!pass) allPassed = false;
 
   console.log(`[${pass ? 'PASS' : 'FAIL'}] ${tc.name}`);
   if (result.success) {
     console.log(`       Hasil: Valid (Tasks: ${result.data.tasks.length}, Version: ${result.data.version})`);
+    if (tc.note) {
+      console.log(`       Catatan: ${tc.note}`);
+    }
   } else {
     console.log(`       Hasil: Ditolak -> "${result.error}"`);
   }
 }
 
-console.log(`\nStatus Evaluasi: ${allPassed ? 'SEMUA 9 KASUS LOLOS SESUAI SPESIFIKASI' : 'ADA KASUS YANG GAGAL'}`);
+console.log(`\nStatus Evaluasi: ${allPassed ? 'SEMUA 13 KASUS LOLOS SESUAI SPESIFIKASI' : 'ADA KASUS YANG GAGAL'}`);
 process.exit(allPassed ? 0 : 1);

@@ -19,9 +19,10 @@
 - Preservasi Dependensi: Pertahankan pustaka bawaan proyek; jangan menambahkan paket eksternal baru jika masalah dapat diselesaikan dengan pustaka yang sudah terpasang.
 
 ## 4. Invarian Sistem
-- Mode default aplikasi adalah demo ('oplan_demo'); mode 'real' hanya aktif via sesi pemilik yang terautentikasi.
+- Mode default aplikasi adalah demo ('oplan_demo'); mode asli ('real') hanya aktif via rute /owner setelah verifikasi ganda getSession() di sisi server.
 - String 'OPlanDatabase' hanya boleh berada di src/lib/repository-factory.ts (cabang real).
 - Parameter dbName di seluruh layer repository dilarang memiliki default value (fail-closed).
 - Dilarang menyimpan file .env, token, atau secret apa pun di dalam repositori.
-- Skrip 'npm run check:isolation' wajib lolos sebelum setiap build.
+- Variabel lingkungan autentikasi server: OWNER_PASSWORD_HASH dan SESSION_SECRET (tanpa awalan NEXT_PUBLIC_).
+- Skrip 'npm run check:isolation' dan 'npm run verify' wajib lolos sebelum setiap commit/build.
 - Dilarang melakukan git push atau deploy ke produksi tanpa izin eksplisit.

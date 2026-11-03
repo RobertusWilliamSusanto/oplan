@@ -1,5 +1,4 @@
 import type { LocalTask, OPlanDatabase } from './db';
-import { validateBackupString } from '@/validations/backup';
 
 export interface BackupPayload {
   version: number;
@@ -26,7 +25,8 @@ export async function exportLocalData(targetDb: OPlanDatabase): Promise<string> 
 /**
  * Impor data dari file JSON ke dalam IndexedDB.
  * Semantik: MERGE (upsert via targetDb.tasks.put).
- * Validasi ketat dilakukan sebelum membuka transaksi Dexie.
+ * Validator zod dimuat secara dinamis (lazy load) agar tidak membebani initial bundle.
+ * Validasi ketat diselesaikan SEBELUM membuka transaksi Dexie.
  * Seluruh mutasi dieksekusi secara atomik dalam satu transaksi Dexie (all-or-nothing).
  * Parameter targetDb WAJIB diberikan eksplisit tanpa default fallback database.
  */
@@ -35,6 +35,7 @@ export async function importLocalData(
   targetDb: OPlanDatabase
 ): Promise<{ success: boolean; count: number; error?: string }> {
   try {
+    const { validateBackupString } = await import('@/validations/backup');
     const validation = validateBackupString(jsonString);
     if (!validation.success) {
       return { success: false, count: 0, error: validation.error };

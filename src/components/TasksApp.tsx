@@ -7,6 +7,7 @@ import { createTaskRepository } from '@/lib/repository-factory';
 import { DexieTaskRepository } from '@/lib/repositories/dexie-task-repository';
 import { ensureDemoSeeded, resetDemoData, SEED_FLAG_KEY } from '@/lib/demo-seed';
 import { useTasks } from '@/hooks/useTasks';
+import { UI_STRINGS } from '@/lib/ui-strings';
 
 interface TodayBriefData {
   topPriorities: LocalTask[];
@@ -81,23 +82,29 @@ const RealtimeClock = memo(function RealtimeClock() {
   );
 });
 
-export function TasksApp({ mode }: { mode: AppMode }) {
+export function TasksApp({
+  mode,
+  logoutAction,
+}: {
+  mode: AppMode;
+  logoutAction?: () => Promise<void>;
+}) {
   const isDemo = mode === 'demo';
   const taskRepo = useMemo(() => createTaskRepository(mode), [mode]);
   // State kesiapan awal identik (false) pada server dan render pertama client
   const [isReady, setIsReady] = useState(false);
-  const loadingText = isDemo ? 'Menyiapkan data demo...' : 'Memuat tugas...';
+  const loadingText = isDemo ? UI_STRINGS.LOADING_DEMO : UI_STRINGS.LOADING_REAL;
 
   // Registrasi Service Worker hanya di mode real
   useEffect(() => {
-    if (mode === 'real' && 'serviceWorker' in navigator) {
+    if (!isDemo && 'serviceWorker' in navigator) {
       const handleLoad = () => {
         navigator.serviceWorker.register('/sw.js').catch(() => {});
       };
       window.addEventListener('load', handleLoad);
       return () => window.removeEventListener('load', handleLoad);
     }
-  }, [mode]);
+  }, [isDemo]);
 
   // Seeding otomatis hanya di mode demo saat database kosong
   useEffect(() => {
@@ -155,6 +162,18 @@ export function TasksApp({ mode }: { mode: AppMode }) {
 
   // Repository-backed Live Tasks
   const tasks = useTasks(taskRepo);
+  const isLoading = !isReady || tasks === undefined;
+  const [storageError, setStorageError] = useState<string | null>(null);
+  const activeStorageError = tasks === undefined ? storageError : null;
+
+  // Fallback jika IndexedDB macet atau diblokir: batas waktu 5 detik
+  useEffect(() => {
+    if (tasks !== undefined) return;
+    const timer = setTimeout(() => {
+      setStorageError(UI_STRINGS.STORAGE_ERROR);
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [tasks]);
 
   const handleToggleTask = (task: LocalTask) => {
     taskRepo.toggleTaskCompletion(task.id, !task.isCompleted);
@@ -194,11 +213,11 @@ export function TasksApp({ mode }: { mode: AppMode }) {
 
   // MEMOIZED TASKS & FILTERING (Zero Cascading Renders)
   const activeTasks = useMemo(() => {
-    return tasks.filter((t) => !t.isCompleted);
+    return (tasks ?? []).filter((t) => !t.isCompleted);
   }, [tasks]);
 
   const completedTasks = useMemo(() => {
-    return sortByDeadlineAsc(tasks.filter((t) => t.isCompleted));
+    return sortByDeadlineAsc((tasks ?? []).filter((t) => t.isCompleted));
   }, [tasks]);
 
   const filteredTasks = useMemo(() => {
@@ -466,7 +485,7 @@ export function TasksApp({ mode }: { mode: AppMode }) {
         </header>
 
         {/* Demo Mode Notice Badge */}
-        {isDemo && (
+        {isDemo ? (
           <div className="flex items-center justify-between px-3.5 py-2.5 mb-6 rounded-xl bg-[#161B25] border border-[#232938] text-[11px] font-mono">
             <div className="flex items-center gap-2 text-[#A0A8B8]">
               <span className="w-2 h-2 rounded-full bg-[#7FD8A6]" />
@@ -479,6 +498,23 @@ export function TasksApp({ mode }: { mode: AppMode }) {
             >
               Reset demo
             </button>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between px-3.5 py-2.5 mb-6 rounded-xl bg-[#161B25] border border-[#8EA6FF]/30 text-[11px] font-mono">
+            <div className="flex items-center gap-2 text-[#F3F5F7]">
+              <span className="w-2 h-2 rounded-full bg-[#8EA6FF]" />
+              <span>Mode Pribadi</span>
+            </div>
+            {logoutAction && (
+              <form action={logoutAction}>
+                <button 
+                  type="submit" 
+                  className="text-[#F28B82] hover:underline cursor-pointer font-medium"
+                >
+                  Keluar
+                </button>
+              </form>
+            )}
           </div>
         )}
 
@@ -509,10 +545,12 @@ export function TasksApp({ mode }: { mode: AppMode }) {
                 </div>
 
                 <div className="bg-[#11151D] rounded-2xl border border-[#232938] overflow-hidden">
-                  {!isReady ? (
+                  {activeStorageError ? (
+                    <div className="p-6 text-xs text-[#F28B82] font-mono text-center">{activeStorageError}</div>
+                  ) : isLoading ? (
                     <div className="p-6 text-xs text-[#8EA6FF] font-mono text-center">{loadingText}</div>
                   ) : filteredTasks.length === 0 ? (
-                    <div className="p-4 text-xs text-[#6E7686] italic text-center">No tasks found for this filter range.</div>
+                    <div className="p-4 text-xs text-[#6E7686] italic text-center">{UI_STRINGS.EMPTY_FILTER_RANGE}</div>
                   ) : (
                     filteredTasks.map((task) => (
                       <TaskRow key={task.id} task={task} onEdit={handleOpenEdit} onToggle={handleToggleTask} showFullDate />
@@ -533,10 +571,12 @@ export function TasksApp({ mode }: { mode: AppMode }) {
                   </div>
 
                   <div className="bg-[#11151D] rounded-2xl border border-[#232938] overflow-hidden">
-                    {!isReady ? (
+                    {activeStorageError ? (
+                      <div className="p-6 text-xs text-[#F28B82] font-mono text-center">{activeStorageError}</div>
+                    ) : isLoading ? (
                       <div className="p-6 text-xs text-[#8EA6FF] font-mono text-center">{loadingText}</div>
                     ) : todayTasks.length === 0 ? (
-                      <div className="p-4 text-xs text-[#6E7686] italic text-center">No tasks scheduled for today.</div>
+                      <div className="p-4 text-xs text-[#6E7686] italic text-center">{UI_STRINGS.EMPTY_TODAY}</div>
                     ) : (
                       todayTasks.map((task) => (
                         <TaskRow key={task.id} task={task} onEdit={handleOpenEdit} onToggle={handleToggleTask} />

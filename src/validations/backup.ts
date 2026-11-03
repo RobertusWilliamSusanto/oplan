@@ -3,39 +3,62 @@ import { z } from 'zod';
 export const MAX_BACKUP_SIZE_BYTES = 2 * 1024 * 1024; // 2 MB
 export const MAX_BACKUP_TASKS = 5000;
 
-const isoDateString = z.string().refine(
+const isoDateString = z.string({ error: 'Format tanggal harus berupa teks' }).refine(
   (val) => {
     if (typeof val !== 'string') return false;
     const d = new Date(val);
     return !isNaN(d.getTime()) && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(val);
   },
-  { message: 'Format tanggal harus berupa string ISO 8601 yang valid' }
+  { error: 'Format tanggal harus berupa string ISO 8601 yang valid' }
 );
 
 export const taskSchema = z.object({
-  id: z.string().min(1, 'ID tugas tidak boleh kosong').max(128, 'ID tugas terlalu panjang'),
-  title: z.string().min(1, 'Judul tugas tidak boleh kosong').max(500, 'Judul tugas maksimal 500 karakter'),
-  category: z.string().max(100, 'Kategori maksimal 100 karakter'),
+  id: z.string({ error: 'ID tugas harus berupa teks' })
+    .min(1, { error: 'ID tugas tidak boleh kosong' })
+    .max(128, { error: 'ID tugas maksimal 128 karakter' }),
+  title: z.string({ error: 'Judul tugas harus berupa teks' })
+    .min(1, { error: 'Judul tugas tidak boleh kosong' })
+    .max(500, { error: 'Judul tugas maksimal 500 karakter' }),
+  category: z.string({ error: 'Kategori harus berupa teks' })
+    .max(100, { error: 'Kategori maksimal 100 karakter' }),
   priority: z.enum(['LOW', 'MED', 'HIGH'], {
-    message: 'Prioritas harus LOW, MED, atau HIGH',
+    error: 'Prioritas harus bernilai LOW, MED, atau HIGH',
   }),
-  durationMins: z.number().int().nonnegative().max(1440, 'Durasi maksimal 1440 menit').nullable(),
+  durationMins: z.number({ error: 'Durasi harus berupa angka' })
+    .int({ error: 'Durasi harus berupa bilangan bulat' })
+    .nonnegative({ error: 'Durasi tidak boleh bernilai negatif' })
+    .max(1440, { error: 'Durasi maksimal 1440 menit' })
+    .nullable(),
   dueDate: isoDateString.nullable(),
   reminderTime: isoDateString.nullable(),
-  isCompleted: z.boolean(),
+  isCompleted: z.boolean({ error: 'Status selesai harus berupa nilai boolean (true/false)' }),
   createdAt: isoDateString,
   updatedAt: isoDateString,
-  synced: z.boolean(),
+  synced: z.boolean({ error: 'Status sinkronisasi harus berupa nilai boolean (true/false)' }),
 });
 
 export const backupPayloadSchema = z.object({
   version: z.literal(1, {
-    message: 'Versi cadangan harus bernilai 1',
+    error: 'Versi cadangan harus bernilai 1',
   }),
   exportedAt: isoDateString,
   tasks: z.array(taskSchema, {
-    message: 'Daftar tugas harus berupa array',
-  }).max(MAX_BACKUP_TASKS, `Jumlah tugas melebihi batas maksimum ${MAX_BACKUP_TASKS}`),
+    error: 'Daftar tugas harus berupa array',
+  }).max(MAX_BACKUP_TASKS, { error: `Jumlah tugas melebihi batas maksimum ${MAX_BACKUP_TASKS}` }),
+}).superRefine((data, ctx) => {
+  const seenIds = new Set<string>();
+  for (let i = 0; i < data.tasks.length; i++) {
+    const id = data.tasks[i].id;
+    if (seenIds.has(id)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Ditemukan ID tugas duplikat di dalam berkas cadangan',
+        path: ['tasks', i, 'id'],
+      });
+      return;
+    }
+    seenIds.add(id);
+  }
 });
 
 export type ValidatedBackupPayload = z.infer<typeof backupPayloadSchema>;
