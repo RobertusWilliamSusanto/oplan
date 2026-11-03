@@ -97,7 +97,7 @@ export function TasksApp({
 
   // Registrasi Service Worker hanya di mode real
   useEffect(() => {
-    if (mode === 'real' && 'serviceWorker' in navigator) {
+    if (!isDemo && 'serviceWorker' in navigator) {
       const handleLoad = () => {
         navigator.serviceWorker.register('/sw.js').catch(() => {});
       };

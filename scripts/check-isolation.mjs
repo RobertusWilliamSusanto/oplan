@@ -58,6 +58,17 @@ function checkFileContent(fullPath, content) {
     }
 
     // Invarian mode 'real':
+    // Literal ['"`]real['"`] di src/**/*.{ts,tsx} dilarang selain app-mode.ts, repository-factory.ts, dan src/app/owner/page.tsx
+    if (relPath.startsWith('src/') && /\.(ts|tsx)$/.test(relPath)) {
+      const isAllowedReal =
+        relPath === 'src/lib/app-mode.ts' ||
+        relPath === 'src/lib/repository-factory.ts' ||
+        relPath === 'src/app/owner/page.tsx';
+      if (!isAllowedReal && /['"`]real['"`]/.test(content)) {
+        violations.push(`${relPath}: Literal 'real' is only permitted in app-mode.ts, repository-factory.ts, and src/app/owner/page.tsx`);
+      }
+    }
+
     // Pemanggilan createTaskRepository('real') dilarang di luar repository-factory.ts
     if (relPath !== 'src/lib/repository-factory.ts') {
       if (/createTaskRepository\s*\(\s*['"`]real['"`]\s*\)/.test(content)) {
@@ -65,17 +76,17 @@ function checkFileContent(fullPath, content) {
       }
     }
 
-    // Literal prop mode 'real' (kutip tunggal/ganda/backtick, dengan/tanpa kurung kurawal) hanya di src/app/owner/page.tsx
-    if (relPath !== 'src/app/owner/page.tsx') {
-      if (/\bmode\s*=\s*(?:\{?\s*['"`]real['"`]\s*\}?)/.test(content) || /<TasksApp[^>]*\bmode\s*=\s*(?:\{?\s*['"`]real['"`]\s*\}?)/.test(content)) {
-        violations.push(`${relPath}: Literal prop mode="real" is only permitted in src/app/owner/page.tsx`);
+    // L4c-4 (a.i): Impor dari './auth-core' atau '@/server/auth-core' hanya boleh dari src/server/auth.ts dan scripts/
+    if (/import\s+(?:.*from\s+)?['"`](?:\.\.?\/.*auth-core|@\/server\/auth-core)['"`]/.test(content)) {
+      if (relPath !== 'src/server/auth.ts' && !relPath.startsWith('scripts/')) {
+        violations.push(`${relPath}: Importing auth-core is only permitted in src/server/auth.ts and scripts/`);
       }
     }
 
-    // L4-d (4): Identifier WithStore hanya di src/server/auth-core.ts dan scripts/
-    if (relPath !== 'src/server/auth-core.ts' && !relPath.startsWith('scripts/')) {
-      if (/\w*WithStore\w*/.test(content)) {
-        violations.push(`${relPath}: Identifier 'WithStore' is only allowed in src/server/auth-core.ts and scripts/`);
+    // L4c-4 (a.ii): Identifier handleLogin|handleLogout|handleGetSession|WithStore hanya di auth-core.ts, auth.ts, scripts/
+    if (relPath !== 'src/server/auth-core.ts' && relPath !== 'src/server/auth.ts' && !relPath.startsWith('scripts/')) {
+      if (/\b(?:handleLogin|handleLogout|handleGetSession|\w*WithStore\w*)\b/.test(content)) {
+        violations.push(`${relPath}: Auth store-handling identifiers are only permitted in auth-core.ts, auth.ts, and scripts/`);
       }
     }
   }
