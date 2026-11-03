@@ -490,22 +490,13 @@ export function TasksApp({
               <span className="w-2 h-2 rounded-full bg-[#7FD8A6]" />
               <span>Mode Demo — data hanya tersimpan di browser kamu</span>
             </div>
-            <div className="flex items-center gap-2.5">
-              <button 
-                type="button" 
-                onClick={handleResetDemo}
-                className="text-[#8EA6FF] hover:underline cursor-pointer font-medium"
-              >
-                Reset demo
-              </button>
-              <span className="text-[#232938]">•</span>
-              <a 
-                href="/login"
-                className="text-[#A0A8B8] hover:text-[#8EA6FF] transition-colors font-medium"
-              >
-                Masuk
-              </a>
-            </div>
+            <button 
+              type="button" 
+              onClick={handleResetDemo}
+              className="text-[#8EA6FF] hover:underline cursor-pointer font-medium"
+            >
+              Reset demo
+            </button>
           </div>
         ) : (
           <div className="flex items-center justify-between px-3.5 py-2.5 mb-6 rounded-xl bg-[#161B25] border border-[#8EA6FF]/30 text-[11px] font-mono">
