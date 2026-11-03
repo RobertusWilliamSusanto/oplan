@@ -8,6 +8,7 @@
     "build": "npm run check:isolation && next build",
     "start": "next start",
     "lint": "eslint",
+    "verify": "npm run check:isolation && npm run test:auth && npm run test:backup && npx tsc --noEmit && npm run lint",
     "test:backup": "node --experimental-strip-types scripts/test-backup-validator.mjs",
     "test:auth": "node --experimental-strip-types scripts/test-auth.mjs",
     "test:http": "node --experimental-strip-types scripts/test-http.mjs",

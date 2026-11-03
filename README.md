@@ -1,11 +1,38 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
-## Mode Aplikasi
+## Mode Aplikasi & Keamanan
 
 Aplikasi berjalan dalam mode **Demo** secara default untuk pengunjung publik (menggunakan IndexedDB terisolasi `oplan_demo` dengan data contoh lokal).
 Mode **Asli** (mengakses database catatan pribadi `OPlanDatabase` di browser) hanya dibuka bagi pemilik melalui gerbang login `/login` dengan autentikasi berbasis environment variable `OWNER_PASSWORD_HASH` dan `SESSION_SECRET` di sisi server.
 
 > **Peringatan**: Data asli tersimpan di IndexedDB `OPlanDatabase` pada browser per origin (`http://localhost:3000`). Mode demo tidak pernah membaca atau menulis ke database asli.
+
+## Login Pemilik
+
+Autentikasi pemilik dirancang sederhana, fail-closed, dan tanpa database eksternal:
+1. **Pembuatan Kredensial**: Jalankan perintah CLI interaktif berikut untuk menghasilkan hash kata sandi dan token sesi rahasia:
+   ```bash
+   npm run hash:password
+   ```
+2. **Konfigurasi Environment Variable**:
+   - Di lingkungan lokal, simpan nilai ke `.env.local` (berkas ini diabaikan oleh Git):
+     ```env
+     OWNER_PASSWORD_HASH=scrypt:32768:8:1:<salt>:<hash>
+     SESSION_SECRET=<kunci_rahasia_32_karakter_atau_lebih>
+     ```
+   - Di platform Vercel, pasang variabel lingkungan `OWNER_PASSWORD_HASH` dan `SESSION_SECRET` pada target **Production** dan **Preview**.
+3. **Penerapan Perubahan**: Lakukan redeploy aplikasi setiap kali ada pembaruan variabel lingkungan di platform hosting agar konfigurasi baru aktif.
+4. **Pencabutan Sesi (Revocation)**: Untuk mencabut seluruh sesi pemilik yang sedang aktif di semua perangkat, ubah nilai `SESSION_SECRET`.
+5. **Keterbatasan & Batas Keamanan**:
+   - **Data per perangkat**: Data IndexedDB tersimpan lokal di browser masing-masing perangkat. Gunakan fitur ekspor/impor cadangan JSON untuk sinkronisasi antar perangkat.
+   - **Bukan enkripsi at-rest**: Kata sandi berfungsi sebagai gerbang mode, bukan kunci enkripsi database browser.
+   - **Pencabutan cookie**: Logout menghapus cookie sesi di browser lokal. Token sesi yang dicuri sebelum logout tetap sah secara kriptografis sampai masa berlaku habis (TTL 14 hari) atau `SESSION_SECRET` diperbarui.
+   - **Rate Limiting**: Mitigasi brute force di tingkat aplikasi menerapkan artificial delay $\ge 600\text{ ms}$. Untuk perlindungan tingkat infrastruktur produksi, pasang rate limiting manual pada Vercel Firewall / WAF (target path `/login`, method `POST`).
+
+## Skrip Verifikasi & Pengujian
+
+- `npm run verify`: Menjalankan rantai verifikasi lengkap sebelum commit (`check:isolation` + `test:auth` + `test:backup` + `tsc --noEmit` + `lint`).
+- `npm run test:http`: Menjalankan suite pengujian integrasi HTTP dan invarian proxy end-to-end. Memerlukan build produksi terlebih dahulu (`npm run build`).
 
 ## Getting Started
 
@@ -22,22 +49,3 @@ bun dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
