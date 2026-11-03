@@ -70,18 +70,49 @@ describe('1. Modul Password (scrypt) & Format Hash', () => {
     assert.equal(await verifyPassword(TEST_PASSWORD, 'scrypt:::'), false);
   });
 
-  it('menolak parameter N, r, p di luar batas aman TANPA melempar error', async () => {
-    const validHash = await hashPassword(TEST_PASSWORD);
-    const parts = validHash.split(':');
+  it('mendukung parameter N dinamis 2^14, 2^15, 2^16, 2^17 (r=8, p=1) dengan maxmem dinamis', async () => {
+    const testCases = [
+      { name: 'N=2^14 (16384)', N: 16384 },
+      { name: 'N=2^15 (32768)', N: 32768 },
+      { name: 'N=2^16 (65536)', N: 65536 },
+      { name: 'N=2^17 (131072)', N: 131072 },
+    ];
 
-    // N terlalu kecil (< 16384)
-    assert.equal(await verifyPassword(TEST_PASSWORD, `scrypt:8192:${parts[2]}:${parts[3]}:${parts[4]}:${parts[5]}`), false);
-    // N terlalu besar (> 131072)
-    assert.equal(await verifyPassword(TEST_PASSWORD, `scrypt:262144:${parts[2]}:${parts[3]}:${parts[4]}:${parts[5]}`), false);
-    // r terlalu besar (> 16)
-    assert.equal(await verifyPassword(TEST_PASSWORD, `scrypt:${parts[1]}:32:${parts[3]}:${parts[4]}:${parts[5]}`), false);
-    // p terlalu besar (> 4)
-    assert.equal(await verifyPassword(TEST_PASSWORD, `scrypt:${parts[1]}:${parts[2]}:8:${parts[4]}:${parts[5]}`), false);
+    for (const tc of testCases) {
+      const t0 = performance.now();
+      const hash = await hashPassword(TEST_PASSWORD, { N: tc.N, r: 8, p: 1 });
+      const tHash = performance.now() - t0;
+
+      const t1 = performance.now();
+      const valid = await verifyPassword(TEST_PASSWORD, hash);
+      const tVerify = performance.now() - t1;
+
+      assert.equal(valid, true, `Verifikasi gagal untuk ${tc.name}`);
+      // Laporan waktu eksekusi kasus uji parameter N
+      console.log(`    [Waktu ${tc.name}] hash: ${tHash.toFixed(1)}ms, verify: ${tVerify.toFixed(1)}ms`);
+    }
+  });
+
+  it('membuktikan penolakan parameter di luar batas TIDAK menjalankan KDF (waktu < 5 ms)', async () => {
+    const outOfBoundsHashes = [
+      { name: 'N terlalu kecil (< 16384)', hash: 'scrypt:8192:8:1:4E5yeu_LMI76OSG-44uIZQ:QF4uBP2-URVSx5ZhHzLSsv3PMVLvJj7n_6W6U_XtM9Q' },
+      { name: 'N terlalu besar (> 131072)', hash: 'scrypt:262144:8:1:4E5yeu_LMI76OSG-44uIZQ:QF4uBP2-URVSx5ZhHzLSsv3PMVLvJj7n_6W6U_XtM9Q' },
+      { name: 'r terlalu besar (> 16)', hash: 'scrypt:32768:32:1:4E5yeu_LMI76OSG-44uIZQ:QF4uBP2-URVSx5ZhHzLSsv3PMVLvJj7n_6W6U_XtM9Q' },
+      { name: 'p terlalu besar (> 4)', hash: 'scrypt:32768:8:8:4E5yeu_LMI76OSG-44uIZQ:QF4uBP2-URVSx5ZhHzLSsv3PMVLvJj7n_6W6U_XtM9Q' },
+    ];
+
+    for (const tc of outOfBoundsHashes) {
+      const start = performance.now();
+      const result = await verifyPassword(TEST_PASSWORD, tc.hash);
+      const duration = performance.now() - start;
+
+      assert.equal(result, false);
+      // Eksekusi tanpa KDF harus instan (< 5 ms); KDF scrypt N>=16384 butuh > 50 ms
+      assert.ok(
+        duration < 5,
+        `Penolakan untuk ${tc.name} memakan waktu ${duration.toFixed(2)}ms (seharusnya < 5ms tanpa KDF)`
+      );
+    }
   });
 
   it('menguji batas panjang password: 256 karakter diterima, 257 karakter ditolak', async () => {
@@ -255,6 +286,31 @@ describe('4. Integrasi Autentikasi (loginWithStore, logoutWithStore, getSessionW
     process.env.SESSION_SECRET = origSecret;
   });
 
+  it('fail-closed pada environment variable parsial (hanya hash tanpa secret, dan sebaliknya)', async () => {
+    const validHash = await hashPassword(TEST_PASSWORD);
+    const mockStore = new MockCookieStore();
+
+    // Kasus 1: OWNER_PASSWORD_HASH ada, SESSION_SECRET tidak ada
+    process.env.OWNER_PASSWORD_HASH = validHash;
+    delete process.env.SESSION_SECRET;
+
+    assert.equal(await validateCredentials(TEST_PASSWORD), true);
+    const res1 = await loginWithStore(TEST_PASSWORD, mockStore);
+    assert.equal(res1.success, false);
+    assert.equal(await getSessionWithStore(mockStore), null);
+
+    // Kasus 2: SESSION_SECRET ada, OWNER_PASSWORD_HASH tidak ada
+    delete process.env.OWNER_PASSWORD_HASH;
+    process.env.SESSION_SECRET = TEST_SECRET;
+
+    assert.equal(await validateCredentials(TEST_PASSWORD), false);
+    const res2 = await loginWithStore(TEST_PASSWORD, mockStore);
+    assert.equal(res2.success, false);
+    assert.equal(await getSessionWithStore(mockStore), null);
+
+    delete process.env.SESSION_SECRET;
+  });
+
   it('alur lengkap: login dengan kata sandi sah, baca sesi, opsi cookie terverifikasi, lalu logout', async () => {
     const generatedHash = await hashPassword(TEST_PASSWORD);
     process.env.OWNER_PASSWORD_HASH = generatedHash;
@@ -302,5 +358,58 @@ describe('4. Integrasi Autentikasi (loginWithStore, logoutWithStore, getSessionW
 
     delete process.env.OWNER_PASSWORD_HASH;
     delete process.env.SESSION_SECRET;
+  });
+
+  it('membuktikan TIDAK ADA secret, hash, password, atau token yang bocor ke console/stdout/stderr', async () => {
+    const generatedHash = await hashPassword(TEST_PASSWORD);
+    process.env.OWNER_PASSWORD_HASH = generatedHash;
+    process.env.SESSION_SECRET = TEST_SECRET;
+
+    const loggedTexts = [];
+    const origLog = console.log;
+    const origInfo = console.info;
+    const origWarn = console.warn;
+    const origError = console.error;
+    const origStdoutWrite = process.stdout.write;
+    const origStderrWrite = process.stderr.write;
+
+    const spy = (...args) => {
+      loggedTexts.push(args.map(a => String(a)).join(' '));
+    };
+
+    console.log = spy;
+    console.info = spy;
+    console.warn = spy;
+    console.error = spy;
+    process.stdout.write = (str) => { loggedTexts.push(String(str)); return true; };
+    process.stderr.write = (str) => { loggedTexts.push(String(str)); return true; };
+
+    let tokenVal = '';
+    try {
+      const mockStore = new MockCookieStore();
+      await loginWithStore(TEST_PASSWORD, mockStore);
+      tokenVal = mockStore.get(SESSION_COOKIE_NAME)?.value || '';
+      await getSessionWithStore(mockStore);
+      await loginWithStore('wrong-password', mockStore);
+      await logoutWithStore(mockStore);
+      await validateCredentials(TEST_PASSWORD);
+    } finally {
+      console.log = origLog;
+      console.info = origInfo;
+      console.warn = origWarn;
+      console.error = origError;
+      process.stdout.write = origStdoutWrite;
+      process.stderr.write = origStderrWrite;
+      delete process.env.OWNER_PASSWORD_HASH;
+      delete process.env.SESSION_SECRET;
+    }
+
+    const aggregated = loggedTexts.join('\n');
+    assert.equal(aggregated.includes(TEST_PASSWORD), false, 'Password uji bocor ke console!');
+    assert.equal(aggregated.includes(generatedHash), false, 'Hash password bocor ke console!');
+    assert.equal(aggregated.includes(TEST_SECRET), false, 'SESSION_SECRET bocor ke console!');
+    if (tokenVal) {
+      assert.equal(aggregated.includes(tokenVal), false, 'Token sesi bocor ke console!');
+    }
   });
 });
