@@ -206,6 +206,24 @@ describe('3. Modul Sesi Web Crypto (HMAC-SHA256)', () => {
     assert.equal(await verifySessionToken(tamperedToken, TEST_SECRET), null);
   });
 
+  it('perubahan karakter TERAKHIR di segmen signature menolak token (base64url kanonis)', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = await createSessionToken({ sub: 'owner', iat: now, exp: now + SESSION_TTL_SECONDS }, TEST_SECRET);
+    const [payloadB64, sigB64] = token.split('.');
+
+    const lastChar = sigB64.slice(-1);
+    const alteredLastChar = lastChar === 'a' ? 'b' : 'a';
+    const tamperedSig = sigB64.slice(0, -1) + alteredLastChar;
+    const tamperedToken = `${payloadB64}.${tamperedSig}`;
+
+    assert.equal(await verifySessionToken(tamperedToken, TEST_SECRET), null);
+
+    // Uji juga mutasi karakter padding
+    const altPadding = lastChar === 'A' ? 'B' : 'A';
+    const tamperedTokenPadding = `${payloadB64}.${sigB64.slice(0, -1)}${altPadding}`;
+    assert.equal(await verifySessionToken(tamperedTokenPadding, TEST_SECRET), null);
+  });
+
   it('menolak payload bertanda tangan sah tetapi bukan JSON', async () => {
     // Buat tanda tangan sah atas string yang bukan JSON
     const notJsonString = 'bukan-objek-json-sama-sekali';

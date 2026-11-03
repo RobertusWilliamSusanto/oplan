@@ -90,13 +90,24 @@ export async function verifySessionToken(
       return null;
     }
 
-    // Validasi karakter base64url
+    // Validasi karakter base64url tanpa padding '='
     if (!/^[A-Za-z0-9_-]+$/.test(payloadB64Url) || !/^[A-Za-z0-9_-]+$/.test(signatureB64Url)) {
       return null;
     }
 
-    const key = await importHmacKey(secret, ['verify']);
+    // Penegakan representasi kanonikal: decode dan encode ulang harus identik
+    // Mencegah eksploitasi bit padding yang tidak terpakai pada akhir segmen base64url
     const signatureBuffer = Buffer.from(signatureB64Url, 'base64url');
+    if (signatureBuffer.toString('base64url') !== signatureB64Url) {
+      return null;
+    }
+
+    const payloadBuffer = Buffer.from(payloadB64Url, 'base64url');
+    if (payloadBuffer.toString('base64url') !== payloadB64Url) {
+      return null;
+    }
+
+    const key = await importHmacKey(secret, ['verify']);
     const dataToVerify = new TextEncoder().encode(payloadB64Url);
 
     // Verifikasi tanda tangan konstan-waktu atas string payload mentah SEBELUM JSON.parse
@@ -112,7 +123,7 @@ export async function verifySessionToken(
     }
 
     // JSON.parse hanya dijalankan setelah tanda tangan kriptografis terbukti otentik
-    const payloadString = Buffer.from(payloadB64Url, 'base64url').toString('utf8');
+    const payloadString = payloadBuffer.toString('utf8');
     const payload = JSON.parse(payloadString) as SessionPayload;
 
     if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
