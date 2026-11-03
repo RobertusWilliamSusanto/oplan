@@ -218,7 +218,7 @@ describe('3. Modul Sesi Web Crypto (HMAC-SHA256)', () => {
 
     assert.equal(await verifySessionToken(tamperedToken, TEST_SECRET), null);
 
-    // Uji juga mutasi karakter padding
+    // Uji juga mutasi 2 bit sisa pada karakter ke-43 (4 karakter alfabet berbagi byte yang sama)
     const altPadding = lastChar === 'A' ? 'B' : 'A';
     const tamperedTokenPadding = `${payloadB64}.${sigB64.slice(0, -1)}${altPadding}`;
     assert.equal(await verifySessionToken(tamperedTokenPadding, TEST_SECRET), null);

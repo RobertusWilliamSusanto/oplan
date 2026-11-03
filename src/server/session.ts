@@ -96,7 +96,7 @@ export async function verifySessionToken(
     }
 
     // Penegakan representasi kanonikal: decode dan encode ulang harus identik
-    // Mencegah eksploitasi bit padding yang tidak terpakai pada akhir segmen base64url
+    // Mencegah mutasi 2 bit sisa pada karakter ke-43 base64url (HMAC-SHA256 256 bit = 42*6 + 4 bit data + 2 bit padding; 4 karakter alfabet berbagi byte yang sama)
     const signatureBuffer = Buffer.from(signatureB64Url, 'base64url');
     if (signatureBuffer.toString('base64url') !== signatureB64Url) {
       return null;
