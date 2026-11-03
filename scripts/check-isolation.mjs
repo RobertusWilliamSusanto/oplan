@@ -19,6 +19,21 @@ function checkFileContent(fullPath, content) {
     violations.push(`${relPath}: Forbidden NEXT_PUBLIC_ variable matching auth/session/owner/hash pattern`);
   }
 
+  // Prinsip L4b-4: Kemunculan teks OWNER_PASSWORD_HASH dan SESSION_SECRET (bentuk apa pun) hanya di file yang diizinkan
+  if (content.includes('OWNER_PASSWORD_HASH')) {
+    const isAllowed = relPath.startsWith('src/server/') || relPath.startsWith('scripts/') || isDoc;
+    if (!isAllowed) {
+      violations.push(`${relPath}: OWNER_PASSWORD_HASH must only appear in src/server/, scripts/, or docs`);
+    }
+  }
+
+  if (content.includes('SESSION_SECRET')) {
+    const isAllowed = relPath.startsWith('src/server/') || relPath === 'src/proxy.ts' || relPath.startsWith('scripts/') || isDoc;
+    if (!isAllowed) {
+      violations.push(`${relPath}: SESSION_SECRET must only appear in src/server/, src/proxy.ts, scripts/, or docs`);
+    }
+  }
+
   // Aturan kode (hanya untuk file kode non-dokumentasi)
   if (!isDoc) {
     // 1. Invarian String Database
@@ -42,23 +57,18 @@ function checkFileContent(fullPath, content) {
       violations.push(`${relPath}: Parameter dbName must not have default value`);
     }
 
-    // L4-d (1): Literal mode 'real' sebagai nilai prop hanya di src/app/owner/page.tsx
+    // Invarian mode 'real':
+    // Pemanggilan createTaskRepository('real') dilarang di luar repository-factory.ts
+    if (relPath !== 'src/lib/repository-factory.ts') {
+      if (/createTaskRepository\s*\(\s*['"`]real['"`]\s*\)/.test(content)) {
+        violations.push(`${relPath}: createTaskRepository('real') is forbidden outside repository-factory.ts`);
+      }
+    }
+
+    // Literal prop mode 'real' (kutip tunggal/ganda/backtick, dengan/tanpa kurung kurawal) hanya di src/app/owner/page.tsx
     if (relPath !== 'src/app/owner/page.tsx') {
-      if (/\bmode\s*=\s*['"]real['"]/.test(content) || /<TasksApp[^>]*\bmode\s*=\s*\{?['"]real['"]\}?/.test(content)) {
+      if (/\bmode\s*=\s*(?:\{?\s*['"`]real['"`]\s*\}?)/.test(content) || /<TasksApp[^>]*\bmode\s*=\s*(?:\{?\s*['"`]real['"`]\s*\}?)/.test(content)) {
         violations.push(`${relPath}: Literal prop mode="real" is only permitted in src/app/owner/page.tsx`);
-      }
-    }
-
-    // L4-d (3): OWNER_PASSWORD_HASH dan SESSION_SECRET hanya dibaca di src/server/ dan src/proxy.ts (khusus SESSION_SECRET)
-    if (/\bOWNER_PASSWORD_HASH\b/.test(content)) {
-      if (!relPath.startsWith('src/server/') && !relPath.startsWith('scripts/')) {
-        violations.push(`${relPath}: OWNER_PASSWORD_HASH must only be read in src/server/ or test scripts`);
-      }
-    }
-
-    if (/\bSESSION_SECRET\b/.test(content)) {
-      if (!relPath.startsWith('src/server/') && relPath !== 'src/proxy.ts' && !relPath.startsWith('scripts/')) {
-        violations.push(`${relPath}: SESSION_SECRET must only be read in src/server/, src/proxy.ts, or test scripts`);
       }
     }
 
