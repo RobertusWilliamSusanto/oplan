@@ -7,8 +7,6 @@ import { createTaskRepository } from '@/lib/repository-factory';
 import { DexieTaskRepository } from '@/lib/repositories/dexie-task-repository';
 import { ensureDemoSeeded, resetDemoData, SEED_FLAG_KEY } from '@/lib/demo-seed';
 import { useTasks } from '@/hooks/useTasks';
-import { logoutAction } from '@/server/actions/auth';
-import Link from 'next/link';
 
 interface TodayBriefData {
   topPriorities: LocalTask[];
@@ -83,7 +81,13 @@ const RealtimeClock = memo(function RealtimeClock() {
   );
 });
 
-export function TasksApp({ mode }: { mode: AppMode }) {
+export function TasksApp({
+  mode,
+  logoutAction,
+}: {
+  mode: AppMode;
+  logoutAction?: () => Promise<void>;
+}) {
   const isDemo = mode === 'demo';
   const taskRepo = useMemo(() => createTaskRepository(mode), [mode]);
   // State kesiapan awal identik (false) pada server dan render pertama client
@@ -159,18 +163,16 @@ export function TasksApp({ mode }: { mode: AppMode }) {
   const tasks = useTasks(taskRepo);
   const isLoading = !isReady || tasks === undefined;
   const [storageError, setStorageError] = useState<string | null>(null);
+  const activeStorageError = tasks === undefined ? storageError : null;
 
   // Fallback jika IndexedDB macet atau diblokir: batas waktu 5 detik
   useEffect(() => {
-    if (tasks !== undefined) {
-      if (storageError) setStorageError(null);
-      return;
-    }
+    if (tasks !== undefined) return;
     const timer = setTimeout(() => {
       setStorageError('Penyimpanan browser tidak tersedia. Aktifkan penyimpanan situs atau gunakan jendela non-privat.');
     }, 5000);
     return () => clearTimeout(timer);
-  }, [tasks, storageError]);
+  }, [tasks]);
 
   const handleToggleTask = (task: LocalTask) => {
     taskRepo.toggleTaskCompletion(task.id, !task.isCompleted);
@@ -497,12 +499,12 @@ export function TasksApp({ mode }: { mode: AppMode }) {
                 Reset demo
               </button>
               <span className="text-[#232938]">•</span>
-              <Link 
+              <a 
                 href="/login"
                 className="text-[#A0A8B8] hover:text-[#8EA6FF] transition-colors font-medium"
               >
                 Masuk
-              </Link>
+              </a>
             </div>
           </div>
         ) : (
@@ -511,14 +513,16 @@ export function TasksApp({ mode }: { mode: AppMode }) {
               <span className="w-2 h-2 rounded-full bg-[#8EA6FF]" />
               <span>Mode Pribadi</span>
             </div>
-            <form action={logoutAction}>
-              <button 
-                type="submit" 
-                className="text-[#F28B82] hover:underline cursor-pointer font-medium"
-              >
-                Keluar
-              </button>
-            </form>
+            {logoutAction && (
+              <form action={logoutAction}>
+                <button 
+                  type="submit" 
+                  className="text-[#F28B82] hover:underline cursor-pointer font-medium"
+                >
+                  Keluar
+                </button>
+              </form>
+            )}
           </div>
         )}
 
@@ -549,8 +553,8 @@ export function TasksApp({ mode }: { mode: AppMode }) {
                 </div>
 
                 <div className="bg-[#11151D] rounded-2xl border border-[#232938] overflow-hidden">
-                  {storageError ? (
-                    <div className="p-6 text-xs text-[#F28B82] font-mono text-center">{storageError}</div>
+                  {activeStorageError ? (
+                    <div className="p-6 text-xs text-[#F28B82] font-mono text-center">{activeStorageError}</div>
                   ) : isLoading ? (
                     <div className="p-6 text-xs text-[#8EA6FF] font-mono text-center">{loadingText}</div>
                   ) : filteredTasks.length === 0 ? (
@@ -575,8 +579,8 @@ export function TasksApp({ mode }: { mode: AppMode }) {
                   </div>
 
                   <div className="bg-[#11151D] rounded-2xl border border-[#232938] overflow-hidden">
-                    {storageError ? (
-                      <div className="p-6 text-xs text-[#F28B82] font-mono text-center">{storageError}</div>
+                    {activeStorageError ? (
+                      <div className="p-6 text-xs text-[#F28B82] font-mono text-center">{activeStorageError}</div>
                     ) : isLoading ? (
                       <div className="p-6 text-xs text-[#8EA6FF] font-mono text-center">{loadingText}</div>
                     ) : todayTasks.length === 0 ? (

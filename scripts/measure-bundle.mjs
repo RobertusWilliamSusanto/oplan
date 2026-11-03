@@ -2,17 +2,12 @@ import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
 
-function measureDir(rootDir = process.cwd()) {
-  const htmlPath = path.join(rootDir, '.next', 'server', 'app', 'index.html');
-  const staticDir = path.join(rootDir, '.next', 'static');
-  const chunksDir = path.join(staticDir, 'chunks');
-
+function measureHtml(htmlPath, staticDir) {
   if (!fs.existsSync(htmlPath)) {
-    throw new Error(`index.html not found at ${htmlPath}. Run build first.`);
+    return null;
   }
 
   const html = fs.readFileSync(htmlPath, 'utf8');
-  // Match <script ... src="..."></script> or self-closing
   const scriptRegex = /<script[^>]+src=["']([^"']+)["'][^>]*>/g;
   const scriptSources = [];
   let match;
@@ -20,13 +15,11 @@ function measureDir(rootDir = process.cwd()) {
     scriptSources.push(match[1]);
   }
 
-  // (A) First-load JS: all scripts referenced in index.html
   let firstLoadRaw = 0;
   let firstLoadGzip = 0;
   const firstLoadFiles = [];
 
   for (const src of scriptSources) {
-    // e.g. /_next/static/chunks/fd9d1056-11f4967396a8494b.js -> static/chunks/...
     const rel = src.replace(/^\/_next\/static\//, '');
     const fullPath = path.join(staticDir, rel);
     if (fs.existsSync(fullPath)) {
@@ -42,6 +35,29 @@ function measureDir(rootDir = process.cwd()) {
       });
     }
   }
+
+  return {
+    scriptCount: scriptSources.length,
+    rawBytes: firstLoadRaw,
+    rawKB: (firstLoadRaw / 1024).toFixed(2),
+    gzipBytes: firstLoadGzip,
+    gzipKB: (firstLoadGzip / 1024).toFixed(2),
+    files: firstLoadFiles,
+  };
+}
+
+function measureDir(rootDir = process.cwd()) {
+  const htmlPath = path.join(rootDir, '.next', 'server', 'app', 'index.html');
+  const loginHtmlPath = path.join(rootDir, '.next', 'server', 'app', 'login.html');
+  const staticDir = path.join(rootDir, '.next', 'static');
+  const chunksDir = path.join(staticDir, 'chunks');
+
+  if (!fs.existsSync(htmlPath)) {
+    throw new Error(`index.html not found at ${htmlPath}. Run build first.`);
+  }
+
+  const firstLoadJS = measureHtml(htmlPath, staticDir);
+  const loginFirstLoadJS = measureHtml(loginHtmlPath, staticDir);
 
   // (B) All chunks in .next/static/chunks
   function getAllFiles(dir) {
@@ -84,14 +100,8 @@ function measureDir(rootDir = process.cwd()) {
 
   return {
     rootDir,
-    firstLoadJS: {
-      scriptCount: scriptSources.length,
-      rawBytes: firstLoadRaw,
-      rawKB: (firstLoadRaw / 1024).toFixed(2),
-      gzipBytes: firstLoadGzip,
-      gzipKB: (firstLoadGzip / 1024).toFixed(2),
-      files: firstLoadFiles,
-    },
+    firstLoadJS,
+    loginFirstLoadJS,
     totalChunks: {
       count: chunkFiles.length,
       rawBytes: totalChunksRaw,
