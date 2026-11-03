@@ -25,7 +25,7 @@ export default function LoginPage() {
             href="/"
             className="text-xs font-mono text-[#A0A8B8] hover:text-[#8EA6FF] transition-colors"
           >
-            ← Kembali ke Mode Demo
+            ← Kembali ke Beranda
           </Link>
         </div>
       </div>

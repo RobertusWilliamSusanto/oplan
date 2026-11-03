@@ -1,6 +1,7 @@
 'use server';
 
 import { login, logout } from '@/server/auth';
+import { loginSchema } from '@/validations/auth';
 import { redirect } from 'next/navigation';
 
 export interface LoginActionResult {
@@ -18,7 +19,7 @@ export async function loginAction(
   formData: FormData
 ): Promise<LoginActionResult> {
   const startTime = Date.now();
-  const password = formData.get('password');
+  const rawPassword = formData.get('password');
 
   const ensureMinDelay = async () => {
     const elapsed = Date.now() - startTime;
@@ -28,12 +29,13 @@ export async function loginAction(
   };
 
   try {
-    if (typeof password !== 'string' || password.length === 0 || password.length > 256) {
+    const parseResult = loginSchema.safeParse({ password: rawPassword });
+    if (!parseResult.success) {
       await ensureMinDelay();
       return { success: false, error: 'Password salah' };
     }
 
-    const res = await login(password);
+    const res = await login(parseResult.data.password);
     if (!res.success) {
       await ensureMinDelay();
       return { success: false, error: 'Password salah' };

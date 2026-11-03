@@ -9,10 +9,10 @@ function applySecurityHeaders(response: NextResponse, pathname: string): NextRes
   response.headers.set('X-Frame-Options', 'DENY');
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  response.headers.set('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
 
   if (pathname.startsWith('/login') || pathname.startsWith('/owner')) {
-    response.headers.set('X-Robots-Tag', 'noindex');
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow');
   }
 
   return response;
@@ -42,7 +42,18 @@ export async function proxy(request: NextRequest) {
     return applySecurityHeaders(res, pathname);
   }
 
-  // Aturan 2: Akses ke root "/" dengan sesi pemilik sah -> rewrite internal ke /owner
+  // Aturan 2: Akses ke /login dengan sesi pemilik sah -> redirect ke /
+  if (pathname.startsWith('/login')) {
+    if (isOwner) {
+      const rootUrl = new URL('/', request.url);
+      const res = NextResponse.redirect(rootUrl);
+      return applySecurityHeaders(res, pathname);
+    }
+    const res = NextResponse.next();
+    return applySecurityHeaders(res, pathname);
+  }
+
+  // Aturan 3: Akses ke root "/" dengan sesi pemilik sah -> rewrite internal ke /owner
   if (pathname === '/') {
     if (isOwner) {
       const ownerUrl = new URL('/owner', request.url);

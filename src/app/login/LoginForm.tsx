@@ -9,6 +9,8 @@ export function LoginForm() {
     null
   );
 
+  const hasError = state !== null && !state.success;
+
   return (
     <form action={formAction} className="flex flex-col gap-4 w-full">
       <div className="flex flex-col gap-1.5">
@@ -23,13 +25,19 @@ export function LoginForm() {
           autoFocus
           disabled={isPending}
           autoComplete="current-password"
+          aria-describedby={hasError ? 'password-error' : undefined}
+          aria-invalid={hasError ? 'true' : undefined}
           placeholder="••••••••••••"
           className="w-full bg-[#11151D] border border-[#232938] focus:border-[#8EA6FF] text-[#F3F5F7] px-3.5 py-2.5 rounded-xl font-mono text-sm outline-none transition-colors"
         />
       </div>
 
-      {state && !state.success && (
-        <div className="p-3 bg-[#2A1515] border border-[#F28B82]/40 rounded-xl text-xs font-mono text-[#F28B82] text-center">
+      {hasError && (
+        <div
+          id="password-error"
+          role="alert"
+          className="p-3 bg-[#2A1515] border border-[#F28B82]/40 rounded-xl text-xs font-mono text-[#F28B82] text-center"
+        >
           {state.error || 'Password salah'}
         </div>
       )}

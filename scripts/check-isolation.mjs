@@ -8,6 +8,69 @@ const scanTargets = [
   { dir: path.resolve('scripts'), pattern: /\.(js|mjs)$/ },
 ];
 
+function checkFileContent(fullPath, content) {
+  const relPath = path.relative(process.cwd(), fullPath).replace(/\\/g, '/');
+  if (relPath === 'scripts/check-isolation.mjs') return;
+
+  const isDoc = relPath.endsWith('.md') || relPath.endsWith('.example');
+
+  // L4-d (2): Nama berawalan NEXT_PUBLIC_ yang mengandung PASSWORD, SECRET, SESSION, OWNER, atau HASH dilarang di seluruh repo
+  if (/NEXT_PUBLIC_[A-Za-z0-9_]*(?:PASSWORD|SECRET|SESSION|OWNER|HASH)[A-Za-z0-9_]*/i.test(content)) {
+    violations.push(`${relPath}: Forbidden NEXT_PUBLIC_ variable matching auth/session/owner/hash pattern`);
+  }
+
+  // Aturan kode (hanya untuk file kode non-dokumentasi)
+  if (!isDoc) {
+    // 1. Invarian String Database
+    if (relPath !== 'src/lib/repository-factory.ts') {
+      if (/['"`]OPlanDatabase['"`]/.test(content)) {
+        violations.push(`${relPath}: Forbidden string 'OPlanDatabase'`);
+      }
+      if (/\bREAL_DATABASE_NAME\b/.test(content)) {
+        violations.push(`${relPath}: Forbidden reference to REAL_DATABASE_NAME`);
+      }
+      if (/(?:new\s+DexieTaskRepository|getDatabase)\s*\(\s*['"`]/.test(content)) {
+        violations.push(`${relPath}: Database name literals must only exist in repository-factory.ts`);
+      }
+    }
+
+    if (relPath !== 'src/lib/db.ts' && /new\s+OPlanDatabase\s*\(/.test(content)) {
+      violations.push(`${relPath}: new OPlanDatabase() must only occur in db.ts`);
+    }
+
+    if (/(?<!\b(?:const|let|var)\s+)(?<!this\.)\bdbName\b(?:\s*:[^=,){;\n]+)?\s*=(?![=>])/.test(content)) {
+      violations.push(`${relPath}: Parameter dbName must not have default value`);
+    }
+
+    // L4-d (1): Literal mode 'real' sebagai nilai prop hanya di src/app/owner/page.tsx
+    if (relPath !== 'src/app/owner/page.tsx') {
+      if (/\bmode\s*=\s*['"]real['"]/.test(content) || /<TasksApp[^>]*\bmode\s*=\s*\{?['"]real['"]\}?/.test(content)) {
+        violations.push(`${relPath}: Literal prop mode="real" is only permitted in src/app/owner/page.tsx`);
+      }
+    }
+
+    // L4-d (3): OWNER_PASSWORD_HASH dan SESSION_SECRET hanya dibaca di src/server/ dan src/proxy.ts (khusus SESSION_SECRET)
+    if (/\bOWNER_PASSWORD_HASH\b/.test(content)) {
+      if (!relPath.startsWith('src/server/') && !relPath.startsWith('scripts/')) {
+        violations.push(`${relPath}: OWNER_PASSWORD_HASH must only be read in src/server/ or test scripts`);
+      }
+    }
+
+    if (/\bSESSION_SECRET\b/.test(content)) {
+      if (!relPath.startsWith('src/server/') && relPath !== 'src/proxy.ts' && !relPath.startsWith('scripts/')) {
+        violations.push(`${relPath}: SESSION_SECRET must only be read in src/server/, src/proxy.ts, or test scripts`);
+      }
+    }
+
+    // L4-d (4): Identifier WithStore hanya di src/server/auth-core.ts dan scripts/
+    if (relPath !== 'src/server/auth-core.ts' && !relPath.startsWith('scripts/')) {
+      if (/\w*WithStore\w*/.test(content)) {
+        violations.push(`${relPath}: Identifier 'WithStore' is only allowed in src/server/auth-core.ts and scripts/`);
+      }
+    }
+  }
+}
+
 function scan(dir, pattern) {
   if (!fs.existsSync(dir)) return;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -16,67 +79,22 @@ function scan(dir, pattern) {
       scan(fullPath, pattern);
     } else if (pattern.test(entry.name)) {
       const content = fs.readFileSync(fullPath, 'utf8');
-      const relPath = path.relative(process.cwd(), fullPath).replace(/\\/g, '/');
-      if (relPath === 'scripts/check-isolation.mjs') continue;
-
-      // 1. Invarian String Database
-      if (relPath !== 'src/lib/repository-factory.ts') {
-        if (/['"`]OPlanDatabase['"`]/.test(content)) {
-          violations.push(`${relPath}: Forbidden string 'OPlanDatabase'`);
-        }
-        if (/\bREAL_DATABASE_NAME\b/.test(content)) {
-          violations.push(`${relPath}: Forbidden reference to REAL_DATABASE_NAME`);
-        }
-        if (/(?:new\s+DexieTaskRepository|getDatabase)\s*\(\s*['"`]/.test(content)) {
-          violations.push(`${relPath}: Database name literals must only exist in repository-factory.ts`);
-        }
-      }
-
-      if (relPath !== 'src/lib/db.ts' && /new\s+OPlanDatabase\s*\(/.test(content)) {
-        violations.push(`${relPath}: new OPlanDatabase() must only occur in db.ts`);
-      }
-
-      if (/(?<!\b(?:const|let|var)\s+)(?<!this\.)\bdbName\b(?:\s*:[^=,){;\n]+)?\s*=(?![=>])/.test(content)) {
-        violations.push(`${relPath}: Parameter dbName must not have default value`);
-      }
-
-      // L4-d (1): Literal mode 'real' sebagai nilai prop hanya di src/app/owner/page.tsx
-      if (relPath !== 'src/app/owner/page.tsx') {
-        if (/\bmode\s*=\s*['"]real['"]/.test(content) || /<TasksApp[^>]*\bmode\s*=\s*\{?['"]real['"]\}?/.test(content)) {
-          violations.push(`${relPath}: Literal prop mode="real" is only permitted in src/app/owner/page.tsx`);
-        }
-      }
-
-      // L4-d (2): Nama berawalan NEXT_PUBLIC_ yang mengandung PASSWORD, SECRET, SESSION, atau OWNER dilarang di seluruh repo
-      if (/NEXT_PUBLIC_[A-Za-z0-9_]*(?:PASSWORD|SECRET|SESSION|OWNER)[A-Za-z0-9_]*/i.test(content)) {
-        violations.push(`${relPath}: Forbidden NEXT_PUBLIC_ variable matching auth/session/owner pattern`);
-      }
-
-      // L4-d (3): OWNER_PASSWORD_HASH dan SESSION_SECRET hanya dibaca di src/server/ dan src/proxy.ts (khusus SESSION_SECRET)
-      if (/\bOWNER_PASSWORD_HASH\b/.test(content)) {
-        if (!relPath.startsWith('src/server/') && !relPath.startsWith('scripts/')) {
-          violations.push(`${relPath}: OWNER_PASSWORD_HASH must only be read in src/server/ or test scripts`);
-        }
-      }
-
-      if (/\bSESSION_SECRET\b/.test(content)) {
-        if (!relPath.startsWith('src/server/') && relPath !== 'src/proxy.ts' && !relPath.startsWith('scripts/')) {
-          violations.push(`${relPath}: SESSION_SECRET must only be read in src/server/, src/proxy.ts, or test scripts`);
-        }
-      }
-
-      // L4-d (4): Identifier WithStore hanya di src/server/auth-core.ts dan scripts/
-      if (relPath !== 'src/server/auth-core.ts' && !relPath.startsWith('scripts/')) {
-        if (/\w*WithStore\w*/.test(content)) {
-          violations.push(`${relPath}: Identifier 'WithStore' is only allowed in src/server/auth-core.ts and scripts/`);
-        }
-      }
+      checkFileContent(fullPath, content);
     }
   }
 }
 
 for (const target of scanTargets) {
   scan(target.dir, target.pattern);
+}
+
+// Periksa juga berkas di direktori root repo
+for (const entry of fs.readdirSync(process.cwd(), { withFileTypes: true })) {
+  if (entry.isFile() && /\.(ts|tsx|js|mjs|json|example|md)$/.test(entry.name)) {
+    const fullPath = path.join(process.cwd(), entry.name);
+    const content = fs.readFileSync(fullPath, 'utf8');
+    checkFileContent(fullPath, content);
+  }
 }
 
 if (violations.length > 0) {
