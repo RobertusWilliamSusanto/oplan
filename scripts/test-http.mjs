@@ -19,6 +19,23 @@ const { createSessionToken, SESSION_TTL_SECONDS } = await import('../src/server/
 const { SESSION_COOKIE_NAME, loginWithStore, logoutWithStore } = await import('../src/server/auth-core.ts');
 const { UI_STRINGS } = await import('../src/lib/ui-strings.ts');
 
+function extractFormFields(html) {
+  const hiddenInputs = [];
+  const inputRegex = /<input\s+([^>]*type=["']hidden["'][^>]*)>/gi;
+  let match;
+  while ((match = inputRegex.exec(html)) !== null) {
+    const tag = match[1];
+    const nameMatch = tag.match(/name=["']([^"']+)["']/i);
+    const valMatch = tag.match(/value=["']([^"']*)["']/i);
+    if (nameMatch) {
+      const name = nameMatch[1];
+      const val = valMatch ? valMatch[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>') : '';
+      hiddenInputs.push({ name, value: val });
+    }
+  }
+  return hiddenInputs;
+}
+
 function getFreePort() {
   return new Promise((resolve, reject) => {
     const srv = net.createServer();
@@ -119,9 +136,6 @@ describe('Pengujian HTTP End-to-End & Invarian Proxy OPlan (L4-e)', async () => 
 
     // 6. Jalankan Server B (tanpa env autentikasi: fail-closed)
     portServerB = await getFreePort();
-    const envClean = { ...process.env };
-    delete envClean.OWNER_PASSWORD_HASH;
-    delete envClean.SESSION_SECRET;
     procServerB = startNextServer(
       {
         OWNER_PASSWORD_HASH: '',
@@ -143,6 +157,7 @@ describe('Pengujian HTTP End-to-End & Invarian Proxy OPlan (L4-e)', async () => 
     const html = await res.text();
     assert.ok(html.includes('Mode Demo'), 'Harus memuat teks Mode Demo');
     assert.ok(!html.includes('Mode Pribadi'), 'Tidak boleh memuat Mode Pribadi');
+    assert.ok(!html.includes('href="/login"'), 'Rute "/" tanpa cookie dilarang memuat tautan ke /login');
   });
 
   it('2. GET /owner tanpa cookie mengembalikan status 307 temporary redirect ke /login', async () => {
@@ -236,7 +251,7 @@ describe('Pengujian HTTP End-to-End & Invarian Proxy OPlan (L4-e)', async () => 
     assert.ok(loc.endsWith('/'), `Harus diarahkan ke root: ${loc}`);
   });
 
-  it('8. Uji fail-closed: server tanpa env autentikasi tetap melayani / sebagai Mode Demo dan menolak login', async () => {
+  it('8. Uji fail-closed: server tanpa env autentikasi tetap melayani / sebagai Mode Demo dan menolak login HTTP', async () => {
     const res = await fetch(`http://127.0.0.1:${portServerB}/`, { redirect: 'manual' });
     assert.equal(res.status, 200);
     const html = await res.text();
@@ -246,34 +261,29 @@ describe('Pengujian HTTP End-to-End & Invarian Proxy OPlan (L4-e)', async () => 
     const resOwner = await fetch(`http://127.0.0.1:${portServerB}/owner`, { redirect: 'manual' });
     assert.equal(resOwner.status, 307);
 
-    // Upaya login pada lingkungan tanpa env harus ditolak secara fail-closed
-    const mockStore = {
-      cookies: new Map(),
-      set(name, value, options) {
-        this.cookies.set(name, { value, options });
-      },
-      get(name) {
-        const item = this.cookies.get(name);
-        return item ? { name, value: item.value } : undefined;
-      },
-      delete(name) {
-        this.cookies.delete(name);
-      },
-    };
+    // Upaya login via HTTP POST pada server B tanpa env harus ditolak secara fail-closed
+    const getLoginRes = await fetch(`http://127.0.0.1:${portServerB}/login`);
+    assert.equal(getLoginRes.status, 200);
+    const getLoginHtml = await getLoginRes.text();
+    const hiddenInputs = extractFormFields(getLoginHtml);
 
-    const origHash = process.env.OWNER_PASSWORD_HASH;
-    const origSecret = process.env.SESSION_SECRET;
-    try {
-      delete process.env.OWNER_PASSWORD_HASH;
-      delete process.env.SESSION_SECRET;
-
-      const loginResult = await loginWithStore(TEST_PASSWORD, mockStore);
-      assert.equal(loginResult.success, false);
-      assert.equal(mockStore.cookies.size, 0);
-    } finally {
-      if (origHash !== undefined) process.env.OWNER_PASSWORD_HASH = origHash;
-      if (origSecret !== undefined) process.env.SESSION_SECRET = origSecret;
+    const fd = new FormData();
+    for (const h of hiddenInputs) {
+      fd.append(h.name, h.value);
     }
+    fd.append('password', TEST_PASSWORD);
+
+    const postRes = await fetch(`http://127.0.0.1:${portServerB}/login`, {
+      method: 'POST',
+      body: fd,
+      redirect: 'manual',
+    });
+
+    assert.equal(postRes.status, 200);
+    const postHtml = await postRes.text();
+    assert.ok(postHtml.includes('Password salah'), 'Harus menampilkan pesan kegagalan');
+    const setCookie = postRes.headers.get('set-cookie') || '';
+    assert.ok(!setCookie.includes('oplan_session='), 'Dilarang mengatur cookie sesi pada server tanpa env');
   });
 
   it('9. Buktikan hidrasi bersih: SSR HTML /owner memuat string loading dan TIDAK memuat string state kosong', async () => {
@@ -290,73 +300,112 @@ describe('Pengujian HTTP End-to-End & Invarian Proxy OPlan (L4-e)', async () => 
     assert.ok(!html.includes(UI_STRINGS.EMPTY_FILTER_RANGE), `SSR HTML dilarang memuat state kosong "${UI_STRINGS.EMPTY_FILTER_RANGE}"`);
   });
 
-  it('10. Server action login & cookie handling: login sah menghasilkan Set-Cookie lengkap (HttpOnly, SameSite, Max-Age), password salah ditolak dengan delay >= 600ms', async () => {
-    const mockStore = {
-      cookies: new Map(),
-      set(name, value, options) {
-        this.cookies.set(name, { value, options });
-      },
-      get(name) {
-        const item = this.cookies.get(name);
-        return item ? { name, value: item.value } : undefined;
-      },
-      delete(name) {
-        this.cookies.delete(name);
-      },
-    };
+  it('10. Server action login & logout HTTP sungguhan: alur lengkap via POST multipart/form-data', async () => {
+    // 10a. Login dengan password salah via HTTP POST
+    const getLoginRes = await fetch(`http://127.0.0.1:${portServerA}/login`);
+    assert.equal(getLoginRes.status, 200);
+    const getLoginHtml = await getLoginRes.text();
+    const loginHiddenInputs = extractFormFields(getLoginHtml);
 
-    const origHash = process.env.OWNER_PASSWORD_HASH;
-    const origSecret = process.env.SESSION_SECRET;
-    const origNodeEnv = process.env.NODE_ENV;
-    try {
-      process.env.OWNER_PASSWORD_HASH = TEST_HASH;
-      process.env.SESSION_SECRET = TEST_SECRET;
-      process.env.NODE_ENV = 'production';
-
-      // Uji login berhasil dengan atribut cookie lengkap di mode production
-      const successRes = await loginWithStore(TEST_PASSWORD, mockStore);
-      assert.equal(successRes.success, true);
-      const sessionCookie = mockStore.cookies.get(SESSION_COOKIE_NAME);
-      assert.ok(sessionCookie, 'Cookie sesi harus diatur');
-      assert.equal(sessionCookie.options.httpOnly, true);
-      assert.equal(sessionCookie.options.sameSite, 'lax');
-      assert.equal(sessionCookie.options.path, '/');
-      assert.equal(sessionCookie.options.secure, true, 'Atribut Secure harus aktif pada mode production');
-      assert.equal(sessionCookie.options.maxAge, 1209600);
-
-      // Uji logout lewat server action core
-      await logoutWithStore(mockStore);
-      assert.equal(mockStore.cookies.has(SESSION_COOKIE_NAME), false, 'Cookie sesi harus dihapus setelah logout');
-
-      // Verifikasi GET / sesudahnya tanpa cookie tetap melayani Mode Demo
-      const resAfterLogout = await fetch(`http://127.0.0.1:${portServerA}/`, { redirect: 'manual' });
-      assert.equal(resAfterLogout.status, 200);
-      const htmlAfterLogout = await resAfterLogout.text();
-      assert.ok(htmlAfterLogout.includes('Mode Demo'), 'GET / sesudah logout harus menyajikan Mode Demo');
-      assert.ok(!htmlAfterLogout.includes('Mode Pribadi'), 'GET / sesudah logout dilarang menyajikan Mode Pribadi');
-
-      // Uji login salah dengan timing delay >= 600 ms di loginAction
-      const { loginAction } = await import('../src/server/actions/auth.ts');
-      const startFail = Date.now();
-      const failFormData = new FormData();
-      failFormData.append('password', 'wrong-password-1234');
-      const failRes = await loginAction(null, failFormData);
-      const elapsedFail = Date.now() - startFail;
-      assert.equal(failRes.success, false);
-      assert.equal(failRes.error, 'Password salah');
-      assert.ok(elapsedFail >= 590, `Waktu kegagalan login (${elapsedFail}ms) harus >= 600ms`);
-
-      // Verifikasi validasi Zod skema password
-      const { loginSchema } = await import('../src/validations/auth.ts');
-      assert.equal(loginSchema.safeParse({ password: '' }).success, false);
-      assert.equal(loginSchema.safeParse({ password: 'a'.repeat(257) }).success, false);
-      assert.equal(loginSchema.safeParse({ password: TEST_PASSWORD }).success, true);
-    } finally {
-      process.env.NODE_ENV = origNodeEnv;
-      if (origHash !== undefined) process.env.OWNER_PASSWORD_HASH = origHash;
-      else delete process.env.OWNER_PASSWORD_HASH;
-      if (origSecret !== undefined) process.env.SESSION_SECRET = origSecret;
-      else delete process.env.SESSION_SECRET;
+    const fdWrong = new FormData();
+    for (const h of loginHiddenInputs) {
+      fdWrong.append(h.name, h.value);
     }
+    fdWrong.append('password', 'wrong-password-1234');
+
+    const startWrong = Date.now();
+    const postWrongRes = await fetch(`http://127.0.0.1:${portServerA}/login`, {
+      method: 'POST',
+      body: fdWrong,
+      redirect: 'manual',
+    });
+    const elapsedWrong = Date.now() - startWrong;
+
+    assert.equal(postWrongRes.status, 200);
+    assert.ok(elapsedWrong >= 590, `Waktu respons password salah (${elapsedWrong}ms) harus >= 600ms`);
+    const postWrongHtml = await postWrongRes.text();
+    assert.ok(postWrongHtml.includes('Password salah'), 'Respons harus memuat pesan "Password salah"');
+    const wrongSetCookie = postWrongRes.headers.get('set-cookie') || '';
+    assert.ok(!wrongSetCookie.includes('oplan_session='), 'Password salah dilarang menghasilkan cookie oplan_session');
+
+    // 10b. Login dengan password benar via HTTP POST
+    const fdCorrect = new FormData();
+    for (const h of loginHiddenInputs) {
+      fdCorrect.append(h.name, h.value);
+    }
+    fdCorrect.append('password', TEST_PASSWORD);
+
+    const postCorrectRes = await fetch(`http://127.0.0.1:${portServerA}/login`, {
+      method: 'POST',
+      body: fdCorrect,
+      redirect: 'manual',
+    });
+
+    // Server action redirect mengembalikan HTTP 303 ke "/"
+    assert.equal(postCorrectRes.status, 303);
+    const location = postCorrectRes.headers.get('location') || '';
+    assert.ok(location.endsWith('/'), `Header Location (${location}) harus mengarah ke "/"`);
+
+    const setCookies = postCorrectRes.headers.getSetCookie
+      ? postCorrectRes.headers.getSetCookie()
+      : [postCorrectRes.headers.get('set-cookie') || ''];
+    const sessionCookieStr = setCookies.find((c) => c.startsWith('oplan_session=')) || '';
+    assert.ok(sessionCookieStr.length > 0, 'Set-Cookie harus memuat oplan_session');
+
+    // Verifikasi atribut cookie lengkap
+    assert.ok(/;\s*HttpOnly/i.test(sessionCookieStr), 'Cookie harus memiliki atribut HttpOnly');
+    assert.ok(/;\s*SameSite=Lax/i.test(sessionCookieStr), 'Cookie harus memiliki atribut SameSite=Lax');
+    assert.ok(/;\s*Path=\//i.test(sessionCookieStr), 'Cookie harus memiliki atribut Path=/');
+    assert.ok(/;\s*Secure/i.test(sessionCookieStr), 'Cookie harus memiliki atribut Secure pada mode production');
+    assert.ok(/;\s*Max-Age=1209600/i.test(sessionCookieStr), 'Cookie harus memiliki atribut Max-Age=1209600');
+
+    // 10c. Akses GET / menggunakan cookie sesi yang baru didapat
+    const sessionCookieValue = sessionCookieStr.split(';')[0];
+    const rootAuthedRes = await fetch(`http://127.0.0.1:${portServerA}/`, {
+      headers: { Cookie: sessionCookieValue },
+      redirect: 'manual',
+    });
+    assert.equal(rootAuthedRes.status, 200);
+    const rootAuthedHtml = await rootAuthedRes.text();
+    assert.ok(rootAuthedHtml.includes('Mode Pribadi'), 'GET / dengan cookie sah harus menyajikan Mode Pribadi');
+
+    // 10d. Logout lewat Server Action form POST sungguhan
+    const logoutHiddenInputs = extractFormFields(rootAuthedHtml);
+    assert.ok(logoutHiddenInputs.length > 0, 'Form logout harus memuat hidden action input');
+
+    const fdLogout = new FormData();
+    for (const h of logoutHiddenInputs) {
+      fdLogout.append(h.name, h.value);
+    }
+
+    const postLogoutRes = await fetch(`http://127.0.0.1:${portServerA}/`, {
+      method: 'POST',
+      headers: { Cookie: sessionCookieValue },
+      body: fdLogout,
+      redirect: 'manual',
+    });
+
+    assert.equal(postLogoutRes.status, 303);
+    const logoutSetCookies = postLogoutRes.headers.getSetCookie
+      ? postLogoutRes.headers.getSetCookie()
+      : [postLogoutRes.headers.get('set-cookie') || ''];
+    const logoutCookieStr = logoutSetCookies.find((c) => c.startsWith('oplan_session=')) || '';
+    assert.ok(
+      logoutCookieStr.includes('Max-Age=0') || /Expires=Thu,\s*01\s*Jan\s*1970/i.test(logoutCookieStr) || logoutCookieStr.startsWith('oplan_session=;'),
+      'Logout harus menyetel Set-Cookie penghapusan sesi (Max-Age=0 atau expired date)'
+    );
+
+    // 10e. Verifikasi GET / sesudahnya tanpa cookie kembali ke Mode Demo
+    const rootAfterLogoutRes = await fetch(`http://127.0.0.1:${portServerA}/`, { redirect: 'manual' });
+    assert.equal(rootAfterLogoutRes.status, 200);
+    const rootAfterLogoutHtml = await rootAfterLogoutRes.text();
+    assert.ok(rootAfterLogoutHtml.includes('Mode Demo'), 'GET / pasca logout harus menyajikan Mode Demo');
+    assert.ok(!rootAfterLogoutHtml.includes('Mode Pribadi'), 'GET / pasca logout dilarang menyajikan Mode Pribadi');
+
+    // 10f. Verifikasi validasi Zod skema password (in-process unit assertion)
+    const { loginSchema } = await import('../src/validations/auth.ts');
+    assert.equal(loginSchema.safeParse({ password: '' }).success, false);
+    assert.equal(loginSchema.safeParse({ password: 'a'.repeat(257) }).success, false);
+    assert.equal(loginSchema.safeParse({ password: TEST_PASSWORD }).success, true);
   });
 });
