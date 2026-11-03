@@ -23,5 +23,6 @@
 - String 'OPlanDatabase' hanya boleh berada di src/lib/repository-factory.ts (cabang real).
 - Parameter dbName di seluruh layer repository dilarang memiliki default value (fail-closed).
 - Dilarang menyimpan file .env, token, atau secret apa pun di dalam repositori.
+- Variabel lingkungan autentikasi server: OWNER_PASSWORD_HASH dan SESSION_SECRET (tanpa awalan NEXT_PUBLIC_).
 - Skrip 'npm run check:isolation' wajib lolos sebelum setiap build.
 - Dilarang melakukan git push atau deploy ke produksi tanpa izin eksplisit.

@@ -34,7 +34,7 @@ async function resolveCookieStore(override?: CookieStoreInterface): Promise<Cook
  * Mengembalikan false secara fail-closed jika environment variable tidak disetel.
  */
 export async function validateCredentials(password: string): Promise<boolean> {
-  const storedHash = process.env.OPLAN_OWNER_PASSWORD_HASH;
+  const storedHash = process.env.OWNER_PASSWORD_HASH;
   if (!storedHash) {
     return false;
   }
@@ -51,8 +51,8 @@ export async function login(
   cookieStoreOverride?: CookieStoreInterface
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const passwordHash = process.env.OPLAN_OWNER_PASSWORD_HASH;
-    const sessionSecret = process.env.OPLAN_SESSION_SECRET;
+    const passwordHash = process.env.OWNER_PASSWORD_HASH;
+    const sessionSecret = process.env.SESSION_SECRET;
 
     if (!passwordHash || !sessionSecret || sessionSecret.length < 32) {
       return {
@@ -121,7 +121,7 @@ export async function getSession(
   cookieStoreOverride?: CookieStoreInterface
 ): Promise<SessionPayload | null> {
   try {
-    const sessionSecret = process.env.OPLAN_SESSION_SECRET;
+    const sessionSecret = process.env.SESSION_SECRET;
     if (!sessionSecret || sessionSecret.length < 32) {
       return null;
     }

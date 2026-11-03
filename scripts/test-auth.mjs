@@ -142,10 +142,10 @@ await test('Secret kurang dari 32 karakter ditolak fail-closed', async () => {
 
 // 3. Uji Lapisan Auth Terintegrasi (login, logout, getSession)
 await test('Login dan getSession fail-closed jika environment variable tidak disetel', async () => {
-  const originalHash = process.env.OPLAN_OWNER_PASSWORD_HASH;
-  const originalSecret = process.env.OPLAN_SESSION_SECRET;
-  delete process.env.OPLAN_OWNER_PASSWORD_HASH;
-  delete process.env.OPLAN_SESSION_SECRET;
+  const originalHash = process.env.OWNER_PASSWORD_HASH;
+  const originalSecret = process.env.SESSION_SECRET;
+  delete process.env.OWNER_PASSWORD_HASH;
+  delete process.env.SESSION_SECRET;
 
   const mockStore = new MockCookieStore();
   const loginRes = await login(TEST_PASSWORD, mockStore);
@@ -158,14 +158,14 @@ await test('Login dan getSession fail-closed jika environment variable tidak dis
   const validCred = await validateCredentials(TEST_PASSWORD);
   assert.equal(validCred, false);
 
-  process.env.OPLAN_OWNER_PASSWORD_HASH = originalHash;
-  process.env.OPLAN_SESSION_SECRET = originalSecret;
+  process.env.OWNER_PASSWORD_HASH = originalHash;
+  process.env.SESSION_SECRET = originalSecret;
 });
 
 await test('Alur penuh: login dengan kredensial sah, baca session, lalu logout', async () => {
   const generatedHash = await hashPassword(TEST_PASSWORD);
-  process.env.OPLAN_OWNER_PASSWORD_HASH = generatedHash;
-  process.env.OPLAN_SESSION_SECRET = TEST_SECRET;
+  process.env.OWNER_PASSWORD_HASH = generatedHash;
+  process.env.SESSION_SECRET = TEST_SECRET;
 
   const mockStore = new MockCookieStore();
 
@@ -187,14 +187,14 @@ await test('Alur penuh: login dengan kredensial sah, baca session, lalu logout',
   const postLogoutSession = await getSession(mockStore);
   assert.equal(postLogoutSession, null);
 
-  delete process.env.OPLAN_OWNER_PASSWORD_HASH;
-  delete process.env.OPLAN_SESSION_SECRET;
+  delete process.env.OWNER_PASSWORD_HASH;
+  delete process.env.SESSION_SECRET;
 });
 
 await test('Login dengan kata sandi salah ditolak', async () => {
   const generatedHash = await hashPassword(TEST_PASSWORD);
-  process.env.OPLAN_OWNER_PASSWORD_HASH = generatedHash;
-  process.env.OPLAN_SESSION_SECRET = TEST_SECRET;
+  process.env.OWNER_PASSWORD_HASH = generatedHash;
+  process.env.SESSION_SECRET = TEST_SECRET;
 
   const mockStore = new MockCookieStore();
   const loginRes = await login('kata-sandi-keliru', mockStore);
@@ -202,8 +202,8 @@ await test('Login dengan kata sandi salah ditolak', async () => {
   assert.equal(loginRes.error, 'Kata sandi tidak valid');
   assert.equal(mockStore.get(SESSION_COOKIE_NAME), undefined);
 
-  delete process.env.OPLAN_OWNER_PASSWORD_HASH;
-  delete process.env.OPLAN_SESSION_SECRET;
+  delete process.env.OWNER_PASSWORD_HASH;
+  delete process.env.SESSION_SECRET;
 });
 
 console.log(`\nStatus Evaluasi: ${passed}/${total} pengujian auth lolos.`);
