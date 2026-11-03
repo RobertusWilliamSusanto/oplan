@@ -1,11 +1,15 @@
 import { TasksApp } from '@/components/TasksApp';
-import { cookies } from 'next/headers';
+import { getSession } from '@/server/auth';
 import { logoutAction } from '@/server/actions/auth';
+import { redirect } from 'next/navigation';
 
 export const dynamic = 'force-dynamic';
 
 export default async function OwnerPage() {
-  // Akses cookies() menandai rute ini sebagai dinamis (ƒ)
-  await cookies();
+  const session = await getSession();
+  if (!session) {
+    redirect('/login');
+  }
+
   return <TasksApp mode="real" logoutAction={logoutAction} />;
 }
