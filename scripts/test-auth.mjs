@@ -9,7 +9,7 @@ import { register } from 'node:module';
 // Registrasi resolver untuk mendukung resolusi berkas TypeScript ekstensionless di lingkungan pengujian
 register(new URL('./ts-resolver.mjs', import.meta.url));
 
-const { hashPassword, verifyPassword, SCRYPT_CONFIG } = await import('../src/server/password.ts');
+const { hashPassword, verifyPassword } = await import('../src/server/password.ts');
 const { createSessionToken, verifySessionToken, SESSION_TTL_SECONDS, MAX_TOKEN_LENGTH } = await import(
   '../src/server/session.ts'
 );
