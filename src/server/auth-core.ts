@@ -11,9 +11,7 @@ export type UserSession = SessionPayload;
 
 export const SESSION_COOKIE_NAME = 'oplan_session';
 export {
-  loginWithStore,
-  logoutWithStore,
-  getSessionWithStore,
+  SESSION_TTL_SECONDS,
   loginWithStore as handleLogin,
   logoutWithStore as handleLogout,
   getSessionWithStore as handleGetSession,

@@ -2,8 +2,6 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { verifySessionToken } from './server/session';
 
-export const runtime = 'nodejs';
-
 /**
  * Satu helper untuk menyematkan header keamanan ke seluruh jenis respons (next, rewrite, redirect).
  */
