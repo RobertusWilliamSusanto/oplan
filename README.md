@@ -26,7 +26,8 @@ Autentikasi pemilik dirancang sederhana, fail-closed, dan tanpa database ekstern
 5. **Keterbatasan & Batas Keamanan**:
    - **Data per perangkat**: Data IndexedDB tersimpan lokal di browser masing-masing perangkat. Gunakan fitur ekspor/impor cadangan JSON untuk sinkronisasi antar perangkat.
    - **Bukan enkripsi at-rest**: Kata sandi berfungsi sebagai gerbang mode, bukan kunci enkripsi database browser.
-   - **Pencabutan cookie**: Logout menghapus cookie sesi di browser lokal. Token sesi yang dicuri sebelum logout tetap sah secara kriptografis sampai masa berlaku habis (TTL 14 hari) atau `SESSION_SECRET` diperbarui.
+   - **Mekanisme Logout**: Logout dijalankan melalui Route Handler `POST /api/logout` yang idempoten (HTTP 303 ke `/`) dan menghapus cookie `oplan_session` (`Path=/`, `Max-Age=0`). Permintaan dilindungi dari CSRF melalui verifikasi kesesuaian header `Origin` dengan `Host` serta pengecekan `Sec-Fetch-Site`.
+   - **Pencabutan cookie**: Logout menghapus cookie sesi di browser lokal via `/api/logout`. Token sesi yang dicuri sebelum logout tetap sah secara kriptografis sampai masa berlaku habis (TTL 14 hari) atau `SESSION_SECRET` diperbarui.
    - **Rate Limiting**: Mitigasi brute force di tingkat aplikasi menerapkan artificial delay $\ge 600\text{ ms}$. Untuk perlindungan tingkat infrastruktur produksi, pasang rate limiting manual pada Vercel Firewall / WAF (target path `/login`, method `POST`).
 
 ## Skrip Verifikasi & Pengujian
