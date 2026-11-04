@@ -84,10 +84,8 @@ const RealtimeClock = memo(function RealtimeClock() {
 
 export function TasksApp({
   mode,
-  logoutAction,
 }: {
   mode: AppMode;
-  logoutAction?: () => Promise<void>;
 }) {
   const isDemo = mode === 'demo';
   const taskRepo = useMemo(() => createTaskRepository(mode), [mode]);
@@ -505,8 +503,8 @@ export function TasksApp({
               <span className="w-2 h-2 rounded-full bg-[#8EA6FF]" />
               <span>Mode Pribadi</span>
             </div>
-            {logoutAction && (
-              <form action={logoutAction}>
+            {!isDemo && (
+              <form method="post" action="/api/logout">
                 <button 
                   type="submit" 
                   className="text-[#F28B82] hover:underline cursor-pointer font-medium"

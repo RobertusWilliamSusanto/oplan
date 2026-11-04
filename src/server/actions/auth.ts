@@ -1,6 +1,6 @@
 'use server';
 
-import { login, logout, logAuthFailure } from '@/server/auth';
+import { login, logAuthFailure } from '@/server/auth';
 import { loginSchema } from '@/validations/auth';
 import { redirect } from 'next/navigation';
 
@@ -48,13 +48,5 @@ export async function loginAction(
   }
 
   // Berhasil: arahkan ke halaman utama "/"
-  redirect('/');
-}
-
-/**
- * Server action untuk proses logout pemilik.
- */
-export async function logoutAction(): Promise<void> {
-  await logout();
   redirect('/');
 }
