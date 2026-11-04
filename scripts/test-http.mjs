@@ -359,7 +359,7 @@ describe('Pengujian HTTP End-to-End & Invarian Proxy OPlan (L4-e)', async () => 
     assert.ok(/;\s*Secure/i.test(sessionCookieStr), 'Cookie harus memiliki atribut Secure pada mode production');
     assert.ok(/;\s*Max-Age=1209600/i.test(sessionCookieStr), 'Cookie harus memiliki atribut Max-Age=1209600');
 
-    // 10c. Akses GET / menggunakan cookie sesi yang baru didapat
+    // 10c. Akses GET / menggunakan cookie sesi yang baru didapat (L5-3 c)
     const sessionCookieValue = sessionCookieStr.split(';')[0];
     const rootAuthedRes = await fetch(`http://127.0.0.1:${portServerA}/`, {
       headers: { Cookie: sessionCookieValue },
@@ -369,40 +369,147 @@ describe('Pengujian HTTP End-to-End & Invarian Proxy OPlan (L4-e)', async () => 
     const rootAuthedHtml = await rootAuthedRes.text();
     assert.ok(rootAuthedHtml.includes('Mode Pribadi'), 'GET / dengan cookie sah harus menyajikan Mode Pribadi');
 
-    // 10d. Logout lewat Server Action form POST sungguhan
-    const logoutHiddenInputs = extractFormFields(rootAuthedHtml);
-    assert.ok(logoutHiddenInputs.length > 0, 'Form logout harus memuat hidden action input');
+    // Verifikasi HTML / memuat <form method="post" action="/api/logout"> tanpa field $ACTION_*
+    const formRegex = /<form[^>]*action=["']\/api\/logout["'][^>]*method=["']post["'][^>]*>|<form[^>]*method=["']post["'][^>]*action=["']\/api\/logout["'][^>]*>/i;
+    assert.ok(formRegex.test(rootAuthedHtml), 'HTML harus memuat <form method="post" action="/api/logout">');
+    assert.ok(!rootAuthedHtml.includes('$ACTION_'), 'HTML "/" dilarang memuat hidden field $ACTION_*');
 
-    const fdLogout = new FormData();
-    for (const h of logoutHiddenInputs) {
-      fdLogout.append(h.name, h.value);
-    }
-
-    const postLogoutRes = await fetch(`http://127.0.0.1:${portServerA}/`, {
+    // 10d. Logout normal lewat Route Handler POST /api/logout (L5-3 a, c, g)
+    const postLogoutRes = await fetch(`http://127.0.0.1:${portServerA}/api/logout`, {
       method: 'POST',
-      headers: { Cookie: sessionCookieValue },
-      body: fdLogout,
+      headers: {
+        Cookie: sessionCookieValue,
+        Origin: `http://127.0.0.1:${portServerA}`,
+        Host: `127.0.0.1:${portServerA}`,
+      },
       redirect: 'manual',
     });
 
     assert.equal(postLogoutRes.status, 303);
+    const logoutLocation = postLogoutRes.headers.get('location') || '';
+    assert.ok(logoutLocation === '/' || logoutLocation.endsWith('/'), `Header Location (${logoutLocation}) harus mengarah ke "/"`);
+    assert.equal(postLogoutRes.headers.get('cache-control'), 'no-store', 'Cache-Control harus no-store');
+
+    // Header keamanan global pada /api/logout (L5-3 g)
+    assert.equal(postLogoutRes.headers.get('x-frame-options'), 'DENY');
+    assert.equal(postLogoutRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(postLogoutRes.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+    assert.equal(postLogoutRes.headers.get('permissions-policy'), 'geolocation=(), microphone=(), camera=()');
+
+    // Verifikasi Set-Cookie penghapus oplan_session (L5-3 a)
     const logoutSetCookies = postLogoutRes.headers.getSetCookie
       ? postLogoutRes.headers.getSetCookie()
       : [postLogoutRes.headers.get('set-cookie') || ''];
-    const logoutCookieStr = logoutSetCookies.find((c) => c.startsWith('oplan_session=')) || '';
+    const logoutCookieStr = logoutSetCookies.find((c) => c.startsWith('oplan_session=' || c.startsWith('oplan_session;'))) || logoutSetCookies[0] || '';
+    assert.ok(logoutCookieStr.includes('oplan_session='), 'Set-Cookie harus menyebut oplan_session');
+    assert.ok(/;\s*Path=\//i.test(logoutCookieStr), 'Cookie harus dihapus dengan Path=/');
     assert.ok(
       logoutCookieStr.includes('Max-Age=0') || /Expires=Thu,\s*01\s*Jan\s*1970/i.test(logoutCookieStr) || logoutCookieStr.startsWith('oplan_session=;'),
-      'Logout harus menyetel Set-Cookie penghapusan sesi (Max-Age=0 atau expired date)'
+      'Logout harus menyetel Set-Cookie penghapusan sesi (Max-Age=0 atau expired epoch date)'
     );
 
-    // 10e. Verifikasi GET / sesudahnya tanpa cookie kembali ke Mode Demo
+    // Verifikasi GET / sesudahnya tanpa cookie kembali ke Mode Demo
     const rootAfterLogoutRes = await fetch(`http://127.0.0.1:${portServerA}/`, { redirect: 'manual' });
     assert.equal(rootAfterLogoutRes.status, 200);
     const rootAfterLogoutHtml = await rootAfterLogoutRes.text();
     assert.ok(rootAfterLogoutHtml.includes('Mode Demo'), 'GET / pasca logout harus menyajikan Mode Demo');
     assert.ok(!rootAfterLogoutHtml.includes('Mode Pribadi'), 'GET / pasca logout dilarang menyajikan Mode Pribadi');
 
-    // 10f. Verifikasi validasi Zod skema password (in-process unit assertion)
+    // 10e. Skenario dua tab: logout berturut-turut tanpa cookie (L5-3 b)
+    const resTab1 = await fetch(`http://127.0.0.1:${portServerA}/api/logout`, {
+      method: 'POST',
+      headers: {
+        Origin: `http://127.0.0.1:${portServerA}`,
+        Host: `127.0.0.1:${portServerA}`,
+      },
+      redirect: 'manual',
+    });
+    assert.equal(resTab1.status, 303, 'Tab 1 logout tanpa cookie harus tetap 303 idempoten');
+    const bodyTab1 = await resTab1.text();
+    assert.notEqual(bodyTab1, 'Server Action unavailable.');
+
+    const resTab2 = await fetch(`http://127.0.0.1:${portServerA}/api/logout`, {
+      method: 'POST',
+      headers: {
+        Origin: `http://127.0.0.1:${portServerA}`,
+        Host: `127.0.0.1:${portServerA}`,
+      },
+      redirect: 'manual',
+    });
+    assert.equal(resTab2.status, 303, 'Tab 2 logout tanpa cookie harus tetap 303 idempoten');
+    const bodyTab2 = await resTab2.text();
+    assert.notEqual(bodyTab2, 'Server Action unavailable.');
+
+    // 10f. Perlindungan CSRF: Origin asing, Origin null, Sec-Fetch-Site cross-site, non-browser (L5-3 d)
+    // Origin asing -> 403 dan cookie TIDAK dihapus
+    const resForeignOrigin = await fetch(`http://127.0.0.1:${portServerA}/api/logout`, {
+      method: 'POST',
+      headers: {
+        Origin: 'http://malicious-attacker.com',
+        Host: `127.0.0.1:${portServerA}`,
+        Cookie: sessionCookieValue,
+      },
+      redirect: 'manual',
+    });
+    assert.equal(resForeignOrigin.status, 403, 'Origin asing harus ditolak dengan 403');
+    const foreignSetCookies = resForeignOrigin.headers.getSetCookie
+      ? resForeignOrigin.headers.getSetCookie()
+      : [resForeignOrigin.headers.get('set-cookie') || ''];
+    assert.ok(!foreignSetCookies.some((c) => c.includes('oplan_session=')), 'Origin asing dilarang menghasilkan Set-Cookie penghapus');
+
+    // Origin "null" -> 403
+    const resNullOrigin = await fetch(`http://127.0.0.1:${portServerA}/api/logout`, {
+      method: 'POST',
+      headers: {
+        Origin: 'null',
+        Host: `127.0.0.1:${portServerA}`,
+        Cookie: sessionCookieValue,
+      },
+      redirect: 'manual',
+    });
+    assert.equal(resNullOrigin.status, 403, 'Origin "null" harus ditolak dengan 403');
+
+    // Sec-Fetch-Site cross-site -> 403
+    const resCrossSite = await fetch(`http://127.0.0.1:${portServerA}/api/logout`, {
+      method: 'POST',
+      headers: {
+        Origin: `http://127.0.0.1:${portServerA}`,
+        Host: `127.0.0.1:${portServerA}`,
+        'Sec-Fetch-Site': 'cross-site',
+        Cookie: sessionCookieValue,
+      },
+      redirect: 'manual',
+    });
+    assert.equal(resCrossSite.status, 403, 'Sec-Fetch-Site cross-site harus ditolak dengan 403');
+
+    // Tanpa Origin dan tanpa Sec-Fetch-Site -> 303 (klien non-browser)
+    const resNonBrowser = await fetch(`http://127.0.0.1:${portServerA}/api/logout`, {
+      method: 'POST',
+      headers: {
+        Cookie: sessionCookieValue,
+      },
+      redirect: 'manual',
+    });
+    assert.equal(resNonBrowser.status, 303, 'Klien non-browser tanpa Origin/Sec-Fetch-Site harus diterima');
+
+    // 10g. GET /api/logout -> 405 Method Not Allowed (L5-3 e)
+    const resGetLogout = await fetch(`http://127.0.0.1:${portServerA}/api/logout`, {
+      method: 'GET',
+      redirect: 'manual',
+    });
+    assert.equal(resGetLogout.status, 405, 'GET /api/logout harus menghasilkan 405 Method Not Allowed');
+    const getLogoutSetCookies = resGetLogout.headers.getSetCookie
+      ? resGetLogout.headers.getSetCookie()
+      : [resGetLogout.headers.get('set-cookie') || ''];
+    assert.ok(!getLogoutSetCookies.some((c) => c.includes('oplan_session=')), 'GET /api/logout dilarang menghasilkan Set-Cookie');
+
+    // 10h. HTML / tanpa cookie bebas href="/login" dan bebas "/api/logout" (L5-3 f)
+    const publicRootRes = await fetch(`http://127.0.0.1:${portServerA}/`, { redirect: 'manual' });
+    const publicRootHtml = await publicRootRes.text();
+    assert.ok(!publicRootHtml.includes('href="/login"'), 'HTML "/" publik dilarang memuat tautan login');
+    assert.ok(!publicRootHtml.includes('/api/logout'), 'HTML "/" publik dilarang memuat rute logout');
+
+    // 10i. Verifikasi validasi Zod skema password (in-process unit assertion)
     const { loginSchema } = await import('../src/validations/auth.ts');
     assert.equal(loginSchema.safeParse({ password: '' }).success, false);
     assert.equal(loginSchema.safeParse({ password: 'a'.repeat(257) }).success, false);
